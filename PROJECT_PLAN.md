@@ -115,7 +115,7 @@ docextract/
 | 13 | Uptime monitoring, `/stats`, full README with diagram, curl examples, eval results | README complete |
 | 14 | 2-minute demo video, LinkedIn post, tag `v1.0.0` | Release published |
 
-**Day 1 status: In progress.** `uv run pytest` and `uv run ruff check .` pass. The remaining Day 1 item is configuring pre-commit.
+**Day 1 status: Complete.** `uv run pytest`, `uv run ruff check .`, and `uv run pre-commit run --all-files` pass. The Git pre-commit hook is installed.
 
 ## 6. API sketch
 
