@@ -1,8 +1,8 @@
 # Project 01 - Foundations: DocExtract API
 
-A schema-validated LLM extraction service. Send text or a PDF plus a schema name, get back validated JSON, a confidence signal and latency. Built in two weeks at zero cost and run live as a public demo.
+A schema-validated LLM extraction service. Send text or a PDF plus a schema name, get back validated JSON, a confidence signal and latency. Built in two weeks, targeting zero operating cost by using Groq's free tier and local Ollama.
 
-**Stack:** FastAPI, Pydantic v2, free LLM provider (with local Ollama fallback), pytest, Docker, GitHub Actions, Cloudflare Tunnel.
+**Stack:** FastAPI, Pydantic v2, Groq hosted API and local Ollama, pytest, Docker, GitHub Actions, Cloudflare Tunnel.
 
 **Target roles:** AI Engineer, Software Engineer with AI, AI Automation Engineer.
 
@@ -29,7 +29,7 @@ A schema-validated LLM extraction service. Send text or a PDF plus a schema name
 - `POST /extract` for text and PDF input
 - 3 document types: invoice, receipt, CV
 - Validate-and-retry loop on malformed LLM output
-- Provider-agnostic LLM client (hosted free tier + Ollama)
+- Provider-agnostic LLM client (Groq hosted API + local Ollama)
 - Evaluation script with labelled samples (including some Sinhala)
 - Dockerised deployment, CI pipeline, public demo page
 
@@ -49,7 +49,7 @@ Client / Demo page
         |
    LLMClient interface
      |-- HostedProvider (Groq / Gemini / OpenRouter free tier)
-     |-- OllamaProvider (local fallback)
+     |-- OllamaProvider (local Ollama server)
         |
    Validator: parse JSON -> Pydantic model
      |-- invalid -> retry once with error fed back
@@ -60,7 +60,7 @@ Client / Demo page
 
 ### Key decisions
 
-1. **Provider-agnostic client.** Free-tier limits and model names change often, so verify current limits before committing. A single interface means a 429 never breaks the demo: fall back to Ollama and say so in the response metadata.
+1. **Provider-agnostic client.** Provider limits and model names change often, so verify current limits before committing. On Groq rate limits or outages, fall back to local Ollama when it is available and report the provider in response metadata.
 2. **Pydantic models are the contract.** One model per document type.
 3. **Fail loudly.** Return a structured 422 rather than partial or guessed data.
 4. **Evaluate from day one.** A labelled set and an accuracy report, reused in Projects 2 and 5.
@@ -153,7 +153,7 @@ Other endpoints: `GET /health`, `GET /stats`.
 
 - **Hosting:** existing Ubuntu machine, Docker Compose, Cloudflare Tunnel (no open ports), subdomain such as `extract.<your-domain>`.
 - **Protection:** per-IP rate limit, input length cap, low-privilege demo key on the demo page, so strangers cannot drain the free LLM quota.
-- **Fallback:** on provider 429, switch to Ollama and report it in `meta`.
+- **Fallback:** on Groq rate limits or outages, use local Ollama and report it in `meta`; the host must have Ollama running with the selected model available.
 - **Privacy:** do not log document contents. State in the README that demo data is not stored.
 - **Availability caveat:** a home machine goes down with power or network. Link `/health` and the demo video in the README so visitors still see the project working.
 - **Monitoring:** UptimeRobot free tier on `/health`.
@@ -168,7 +168,7 @@ Other endpoints: `GET /health`, `GET /stats`.
 
 | Risk | Mitigation |
 |------|------------|
-| Free-tier rate limits or model changes | Provider interface plus Ollama fallback |
+| Free-tier rate limits or model changes | Provider interface plus local Ollama fallback |
 | LLM returns invalid JSON | Validate, retry once with the error, then fail with 422 |
 | Quota abuse on public demo | Rate limit, input caps, demo key |
 | Home server downtime | Health link, demo video, uptime monitor |
