@@ -1,5 +1,7 @@
 from types import SimpleNamespace
 
+import pytest
+
 from docextract.app.config import Settings
 from docextract.app.llm import groq_provider
 from docextract.app.llm.groq_provider import GroqProvider
@@ -45,3 +47,10 @@ def test_generate_sends_prompt_and_returns_text(monkeypatch):
         "model": "test-model",
         "messages": [{"role": "user", "content": "Test prompt"}],
     }
+
+
+def test_provider_requires_groq_configuration():
+    settings = Settings(_env_file=None)
+
+    with pytest.raises(ValueError, match="GROQ_API_KEY"):
+        GroqProvider(settings)

@@ -18,6 +18,7 @@ class OllamaProvider(LLMProvider):
             json={
                 "model": self._model,
                 "messages": [{"role": "user", "content": prompt}],
+                "format": "json",
                 "stream": False,
             },
             timeout=120.0,

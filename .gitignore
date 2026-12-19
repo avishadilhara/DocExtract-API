@@ -4,10 +4,15 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .coverage
+.coverage.*
+coverage.xml
 htmlcov/
 build/
 dist/
 *.egg-info/
+# Regenerate evaluation inputs and labels with eval/generate_samples.py.
+/eval/samples/
+/eval/labels/
 .env
 .env.*
 !.env.example

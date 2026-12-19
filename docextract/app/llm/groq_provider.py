@@ -6,14 +6,20 @@ from docextract.app.llm.base import LLMProvider
 
 class GroqProvider(LLMProvider):
     def __init__(self, settings: Settings):
-        self._settings = settings
-        self._client = Groq(
-            api_key=settings.groq_api_key.get_secret_value()
-        )
+        api_key = settings.groq_api_key
+        if api_key is None:
+            raise ValueError("GROQ_API_KEY must be configured.")
+
+        model = settings.groq_model
+        if model is None or not model.strip():
+            raise ValueError("GROQ_MODEL must be configured.")
+
+        self._model = model
+        self._client = Groq(api_key=api_key.get_secret_value())
 
     def generate(self, prompt: str) -> str:
         response = self._client.chat.completions.create(
-            model=self._settings.groq_model,
+            model=self._model,
             messages=[{"role": "user", "content": prompt}],
         )
 

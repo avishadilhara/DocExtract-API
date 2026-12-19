@@ -39,6 +39,7 @@ def test_generate_sends_local_request_and_returns_text(monkeypatch):
         "json": {
             "model": "test-ollama-model",
             "messages": [{"role": "user", "content": "Test prompt"}],
+            "format": "json",
             "stream": False,
         },
         "timeout": 120.0,
