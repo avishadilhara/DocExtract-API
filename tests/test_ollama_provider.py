@@ -45,7 +45,8 @@ def test_generate_sends_local_request_and_returns_text(monkeypatch):
     }
 
 
-def test_provider_requires_ollama_model():
+def test_provider_requires_ollama_model(monkeypatch):
+    monkeypatch.delenv("OLLAMA_MODEL", raising=False)
     settings = Settings(
         _env_file=None,
         groq_api_key="test-groq-key",
