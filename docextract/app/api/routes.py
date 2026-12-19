@@ -34,6 +34,40 @@ def get_extractor() -> Extractor:
     response_model=ExtractResponse,
     responses={422: {"model": ExtractErrorResponse}},
     tags=["Extraction"],
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "application/json": {
+                    "schema": {
+                        "type": "object",
+                        "required": ["schema", "text"],
+                        "properties": {
+                            "schema": {
+                                "type": "string",
+                                "enum": ["invoice", "receipt", "cv"],
+                            },
+                            "text": {"type": "string", "minLength": 1},
+                        },
+                    }
+                },
+                "multipart/form-data": {
+                    "schema": {
+                        "type": "object",
+                        "required": ["schema"],
+                        "properties": {
+                            "schema": {
+                                "type": "string",
+                                "enum": ["invoice", "receipt", "cv"],
+                            },
+                            "text": {"type": "string"},
+                            "file": {"type": "string", "format": "binary"},
+                        },
+                    }
+                },
+            },
+        }
+    },
 )
 async def extract(
     request: Request,

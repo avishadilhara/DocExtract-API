@@ -36,3 +36,17 @@ def test_extract_text_falls_back_to_ocr(monkeypatch):
     monkeypatch.setattr(pdf_service, "_ocr_page", lambda page: "Scanned invoice text")
 
     assert extract_text_from_pdf(pdf_bytes) == "Scanned invoice text"
+
+
+def test_extract_text_rejects_empty_pdf_when_ocr_disabled():
+    document = fitz.open()
+    document.new_page()
+    pdf_bytes = document.tobytes()
+    document.close()
+
+    try:
+        extract_text_from_pdf(pdf_bytes, ocr_scanned_pages=False)
+    except PDFExtractionError as exc:
+        assert "No readable text was found in the PDF." in str(exc)
+    else:
+        raise AssertionError("Expected PDFExtractionError")
