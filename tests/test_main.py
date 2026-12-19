@@ -81,3 +81,28 @@ def test_extract_returns_structured_422_after_retry_fails():
     assert response.json()["detail"]
     assert response.json()["meta"]["retries"] == 1
     assert provider.calls == 2
+
+
+def test_extract_accepts_pdf_upload():
+    import pymupdf as fitz
+
+    document = fitz.open()
+    page = document.new_page()
+    page.insert_text((72, 72), "Invoice INV-001")
+    pdf_bytes = document.tobytes()
+    document.close()
+
+    app.dependency_overrides[get_extractor] = lambda: Extractor(
+        FakeProvider([VALID_INVOICE_JSON])
+    )
+    try:
+        response = client.post(
+            "/extract",
+            data={"schema": "invoice"},
+            files={"file": ("invoice.pdf", pdf_bytes, "application/pdf")},
+        )
+    finally:
+        app.dependency_overrides.pop(get_extractor, None)
+
+    assert response.status_code == 200
+    assert response.json()["data"]["invoice_number"] == "INV-001"
