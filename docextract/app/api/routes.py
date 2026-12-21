@@ -8,6 +8,7 @@ from starlette.concurrency import run_in_threadpool
 
 from docextract.app.api.dependencies import (
     enforce_rate_limit,
+    get_client_ip,
     get_settings,
     require_api_key,
 )
@@ -20,6 +21,8 @@ from docextract.app.ocr.base import OCRInputTooLargeError, OCRProviderError
 from docextract.app.ocr.factory import create_ocr_provider
 from docextract.app.schemas.extraction import (
     DOCUMENT_SCHEMAS,
+    DemoExtractRequest,
+    DocumentSchemaName,
     ExtractErrorResponse,
     ExtractMetadata,
     ExtractRequest,
@@ -41,6 +44,36 @@ IMAGE_CONTENT_TYPES = {
     ".png": "image/png",
     ".tif": "image/tiff",
     ".tiff": "image/tiff",
+}
+DEMO_SAMPLES: dict[str, tuple[DocumentSchemaName, str]] = {
+    "invoice-001": (
+        "invoice",
+        (
+            "INVOICE\n"
+            "Invoice number: INV-DEMO-001\n"
+            "Vendor: Cedar Finch Studio\n"
+            "Issue date: 2025-01-12\n"
+            "Total due: USD 1,250.00"
+        ),
+    ),
+    "receipt-001": (
+        "receipt",
+        (
+            "SALES RECEIPT\n"
+            "Merchant: Willow Corner Market\n"
+            "Date: 2025-01-16\n"
+            "Total paid: USD 18.42"
+        ),
+    ),
+    "cv-001": (
+        "cv",
+        (
+            "CURRICULUM VITAE\n"
+            "Name: Maya Ellery\n"
+            "Email: maya.ellery@example.com\n"
+            "Skills: Python, SQL, Data analysis"
+        ),
+    ),
 }
 
 
@@ -248,6 +281,129 @@ async def extract(
             retries=result.retries,
         ),
     )
+
+
+@router.post(
+    "/demo/extract",
+    response_model=ExtractResponse,
+    responses={
+        200: {
+            "headers": {
+                "X-Demo-Remaining": {
+                    "description": "Remaining demo requests in this rate-limit window.",
+                    "schema": {"type": "integer"},
+                }
+            }
+        },
+        413: {"description": "Request body exceeds the configured size limit."},
+        422: {
+            "model": ExtractErrorResponse,
+            "headers": {
+                "X-Demo-Remaining": {
+                    "description": "Remaining demo requests in this rate-limit window.",
+                    "schema": {"type": "integer"},
+                }
+            },
+        },
+        429: {
+            "description": "Demo rate limit exceeded.",
+            "headers": {
+                "Retry-After": {
+                    "description": "Seconds until another demo request is allowed.",
+                    "schema": {"type": "integer"},
+                },
+                "X-Demo-Remaining": {
+                    "description": "Zero when the client has exhausted the demo limit.",
+                    "schema": {"type": "integer"},
+                },
+            },
+        },
+        502: {"model": ExtractErrorResponse},
+        503: {"model": ExtractErrorResponse},
+    },
+    tags=["Demo"],
+)
+async def demo_extract(
+    request: Request,
+    extractor: Annotated[Extractor, Depends(get_extractor)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> JSONResponse:
+    client_ip = get_client_ip(request, settings)
+    remaining, retry_after = request.app.state.rate_limiter.check_with_remaining(
+        f"demo:{client_ip}",
+        settings.demo_rate_limit_requests,
+        settings.demo_rate_limit_window_seconds,
+    )
+    if retry_after is not None:
+        return JSONResponse(
+            status_code=429,
+            content={"detail": "Demo rate limit exceeded."},
+            headers={
+                "Retry-After": str(retry_after),
+                "X-Demo-Remaining": "0",
+            },
+        )
+
+    try:
+        payload = await request.json()
+        demo_request = DemoExtractRequest.model_validate(payload)
+    except (ValidationError, ValueError, TypeError):
+        return _demo_response(_request_validation_error("Invalid demo request."), remaining)
+
+    sample = DEMO_SAMPLES.get(demo_request.sample_id)
+    if sample is None or sample[0] != demo_request.schema_name:
+        return _demo_response(
+            _request_validation_error("Unknown sample ID for the requested schema."),
+            remaining,
+        )
+
+    start_time = perf_counter()
+    try:
+        result = extractor.extract(sample[1], DOCUMENT_SCHEMAS[demo_request.schema_name])
+    except ExtractionValidationError as exc:
+        error_response = ExtractErrorResponse(
+            error="validation_failed",
+            detail=exc.detail,
+            meta={"retries": exc.retries},
+        )
+        response = JSONResponse(
+            status_code=422,
+            content=error_response.model_dump(mode="json"),
+        )
+        return _demo_response(response, remaining)
+    except ProviderUnavailableError:
+        response = _provider_error(
+            status_code=503,
+            error="provider_unavailable",
+            detail="Configured LLM providers are temporarily unavailable.",
+        )
+        return _demo_response(response, remaining)
+    except ProviderError:
+        response = _provider_error(
+            status_code=502,
+            error="provider_error",
+            detail="The configured LLM provider could not process the request.",
+        )
+        return _demo_response(response, remaining)
+
+    latency_ms = round((perf_counter() - start_time) * 1000)
+    extraction_response = ExtractResponse(
+        data=result.data,
+        meta=ExtractMetadata(
+            provider=result.provider,
+            latency_ms=latency_ms,
+            retries=result.retries,
+        ),
+    )
+    return _demo_response(
+        JSONResponse(content=extraction_response.model_dump(mode="json")),
+        remaining,
+    )
+
+
+def _demo_response(response: JSONResponse, remaining: int) -> JSONResponse:
+    response.headers["X-Demo-Remaining"] = str(remaining)
+    return response
 
 
 def _request_validation_error(detail: str) -> JSONResponse:

@@ -1,4 +1,5 @@
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -19,6 +20,9 @@ class Settings(BaseSettings):
     max_text_characters: int = Field(default=1_000_000, gt=0)
     rate_limit_requests: int = Field(default=30, gt=0)
     rate_limit_window_seconds: int = Field(default=60, gt=0)
+    demo_rate_limit_requests: int = Field(default=3, gt=0)
+    demo_rate_limit_window_seconds: int = Field(default=3600, gt=0)
+    demo_cors_origins: str = ""
     trust_cloudflare_ip_header: bool = False
 
     model_config = SettingsConfigDict(
@@ -32,3 +36,32 @@ class Settings(BaseSettings):
         if value not in {2, 3}:
             raise ValueError("OCR_SPACE_ENGINE must be 2 or 3.")
         return value
+
+    @field_validator("demo_cors_origins")
+    @classmethod
+    def validate_demo_cors_origins(cls, value: str) -> str:
+        for origin in value.split(","):
+            origin = origin.strip()
+            if not origin:
+                continue
+            parsed_origin = urlsplit(origin)
+            if (
+                origin == "*"
+                or parsed_origin.scheme not in {"http", "https"}
+                or not parsed_origin.netloc
+                or parsed_origin.path
+                or parsed_origin.query
+                or parsed_origin.fragment
+            ):
+                raise ValueError(
+                    "DEMO_CORS_ORIGINS must contain exact HTTP(S) origins."
+                )
+        return value
+
+    @property
+    def demo_allowed_origins(self) -> list[str]:
+        return [
+            origin.strip()
+            for origin in self.demo_cors_origins.split(",")
+            if origin.strip()
+        ]

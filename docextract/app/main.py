@@ -1,6 +1,7 @@
 import logging
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from docextract.app.api.routes import router as api_router
 from docextract.app.config import Settings
@@ -11,26 +12,37 @@ from docextract.app.middleware import (
 )
 from docextract.app.rate_limit import InMemoryRateLimiter
 
-api_app = FastAPI(
-    title="DocExtract API",
-    description="API for extracting text from png,jpg,pdf files.",
-    version="1.0.0",
-)
 
-api_app.add_middleware(
-    RequestBodyLimitMiddleware,
-    max_body_size=Settings().max_request_size_bytes,
-)
-api_app.state.rate_limiter = InMemoryRateLimiter()
-api_app.include_router(api_router)
+def create_api_app(settings: Settings | None = None) -> FastAPI:
+    configured_settings = settings or Settings()
+    application = FastAPI(
+        title="DocExtract API",
+        description="API for extracting text from documents.",
+        version="1.0.0",
+    )
+
+    application.add_middleware(
+        RequestBodyLimitMiddleware,
+        max_body_size=configured_settings.max_request_size_bytes,
+    )
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=configured_settings.demo_allowed_origins,
+        allow_methods=["POST"],
+        allow_headers=["Content-Type"],
+        expose_headers=["X-Demo-Remaining", "Retry-After", "X-Request-ID"],
+    )
+    application.state.rate_limiter = InMemoryRateLimiter()
+    application.include_router(api_router)
+
+    @application.get("/health", tags=["Health"])
+    def health():
+        return {"status": "healthy"}
+
+    return application
 
 
-@api_app.get("/health", tags=["Health"])
-def health():
-    """
-    Health check endpoint to verify if the API is running.
-    """
-    return {"status": "healthy"}
+api_app = create_api_app()
 
 
 request_logger = logging.getLogger("docextract.request")

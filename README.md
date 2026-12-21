@@ -21,11 +21,46 @@ The application reads configuration from environment variables or a local `.env`
 | `MAX_TEXT_CHARACTERS` | `1000000` | Maximum document text length |
 | `RATE_LIMIT_REQUESTS` | `30` | Requests allowed per rate-limit window |
 | `RATE_LIMIT_WINDOW_SECONDS` | `60` | Rate-limit window duration |
+| `DEMO_RATE_LIMIT_REQUESTS` | `3` | Keyless demo runs allowed per client IP |
+| `DEMO_RATE_LIMIT_WINDOW_SECONDS` | `3600` | Keyless demo rate-limit window in seconds |
+| `DEMO_CORS_ORIGINS` | empty | Comma-separated exact browser origins allowed to call `/demo/extract` |
 | `TRUST_CLOUDFLARE_IP_HEADER` | `false` | Use `CF-Connecting-IP` for rate limiting only when the app is reachable exclusively through Cloudflare Tunnel |
 
 `/extract` requires the `X-API-Key` header and is rate-limited per client IP. Uvicorn trusts forwarded headers only from `FORWARDED_ALLOW_IPS`; never trust arbitrary client-provided `X-Forwarded-For` values. On Render, configure this for the Render proxy boundary and verify the forwarded address during deployment. The limiter is in-memory and applies per application process. When both model providers are configured, Groq is tried first and OpenRouter is used if Groq has a connection failure, rate limit, or server error. Request logs are JSON, include a generated `X-Request-ID`, and exclude document contents and API keys. `/health` remains public.
 
 At least one complete provider pair (`*_API_KEY` and `*_MODEL`) must be configured. OpenRouter model IDs and free availability can change; `z-ai/glm-5.3:free` is one free option, not a guaranteed permanent endpoint. The evaluation tools can discover currently listed free models compatible with the app's JSON response mode.
+
+## Keyless synthetic demo
+
+`POST /demo/extract` accepts only the preset synthetic samples `invoice-001`, `receipt-001`, and `cv-001`; callers cannot submit document text or files. It does not require `X-API-Key`. The per-IP limit defaults to 3 requests per hour and applies separately from the authenticated `/extract` limit. Successful and validation-error responses include `X-Demo-Remaining`; rate-limited responses return `429`, `Retry-After`, and `X-Demo-Remaining: 0`. The limit is in-memory and resets when the service restarts.
+
+Example request:
+
+```json
+{
+  "schema": "invoice",
+  "sample_id": "invoice-001"
+}
+```
+
+For a local request:
+
+```powershell
+$body = @{ schema = "invoice"; sample_id = "invoice-001" } | ConvertTo-Json
+$response = Invoke-WebRequest http://localhost:8000/demo/extract -Method Post -ContentType "application/json" -Body $body
+$response.Content
+$response.Headers["X-Demo-Remaining"]
+```
+
+Set `DEMO_CORS_ORIGINS` to the exact origin(s) of the browser app, separated by commas, for example `https://hub.example.com,https://preview.example.com`. Leave it empty until the front end exists. CORS is not authentication; non-browser clients remain subject to the preset-only input and IP rate limit.
+
+The OCR engine comparison uses only synthetic English samples and makes real OCR.space requests. Generate the ignored samples first, set `OCR_SPACE_API_KEY` locally, then run:
+
+```powershell
+uv run python -m eval.compare_ocr
+```
+
+The command compares engines 2 and 3 on six documents (two each for invoices, receipts, and CVs) and reports failures, character error rate, exact-text matches, and latency. It does not call an LLM or include scanned-Sinhala support.
 
 ## Run with Docker Compose
 
@@ -37,7 +72,7 @@ docker compose up --build
 
 The API is available at `http://localhost:8000`; verify the service with `Invoke-RestMethod http://localhost:8000/health`. Compose binds the port to localhost only. Provider credentials are passed through as environment variables and are not included in the image. Compose builds with Tesseract for local OCR by default. Set `OCR_PROVIDER=ocr_space` and `OCR_SPACE_API_KEY` to test the hosted OCR provider. Image uploads support PNG, JPEG, GIF, TIFF and BMP; PDFs retain local text extraction and OCR scanned pages through the selected provider.
 
-OCR.space receives uploaded images and rendered scanned-PDF pages only when selected. Its current free-plan documentation lists a 1 MB per-file limit, 25,000 requests per month, and a 500-request daily limit per source IP; Engine 3 has a separate 1,000-conversion monthly limit. This service also caps OCR.space scans at three scanned pages per PDF to bound provider calls. Recheck the provider limits before deployment. Sinhala remains represented in text-input evaluation; scanned-Sinhala OCR is deferred for v1 and is not claimed. The API key must remain server-side.
+OCR.space receives uploaded images and rendered scanned-PDF pages only when selected. Its free plan has a 1 MB per-file limit, 25,000 requests per month, and a 500-request daily limit per source IP; Engine 3 has a separate 1,000-conversion monthly limit. This service also caps OCR.space scans at three scanned pages per PDF to bound provider calls. Recheck the provider limits before deployment. Sinhala remains represented in text-input evaluation; scanned-Sinhala OCR is deferred for v1 and is not claimed. The API key must remain server-side.
 
 ### OCR.space smoke check
 

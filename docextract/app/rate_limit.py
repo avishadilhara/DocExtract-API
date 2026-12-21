@@ -11,6 +11,15 @@ class InMemoryRateLimiter:
         self._lock = Lock()
 
     def check(self, key: str, limit: int, window_seconds: int) -> int | None:
+        _, retry_after = self.check_with_remaining(key, limit, window_seconds)
+        return retry_after
+
+    def check_with_remaining(
+        self,
+        key: str,
+        limit: int,
+        window_seconds: int,
+    ) -> tuple[int, int | None]:
         now = monotonic()
         with self._lock:
             window = self._windows.get(key)
@@ -21,10 +30,10 @@ class InMemoryRateLimiter:
                 count, expires_at = window
                 self._windows.move_to_end(key)
                 if count >= limit:
-                    return max(1, ceil(expires_at - now))
+                    return 0, max(1, ceil(expires_at - now))
 
             self._windows[key] = (count + 1, expires_at)
             self._windows.move_to_end(key)
             if len(self._windows) > self._max_entries:
                 self._windows.popitem(last=False)
-            return None
+            return max(0, limit - count - 1), None

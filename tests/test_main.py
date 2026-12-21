@@ -12,7 +12,7 @@ from docextract.app.api import routes
 from docextract.app.api.dependencies import get_settings
 from docextract.app.api.routes import get_extractor
 from docextract.app.config import Settings
-from docextract.app.main import api_app, app, request_logger
+from docextract.app.main import api_app, app, create_api_app, request_logger
 from docextract.app.middleware import (
     JsonLogFormatter,
     RequestBodyLimitMiddleware,
@@ -69,6 +69,112 @@ def test_health():
     assert response.json() == {"status": "healthy"}
 
 
+def test_demo_extract_uses_only_preset_sample_and_returns_remaining_header():
+    anonymous_client = TestClient(app)
+    response = anonymous_client.post(
+        "/demo/extract",
+        json={"schema": "invoice", "sample_id": "invoice-001"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["data"]["invoice_number"] == "INV-001"
+    assert response.headers["x-demo-remaining"] == "2"
+
+
+def test_demo_extract_rejects_unknown_or_mismatched_sample():
+    response = client.post(
+        "/demo/extract",
+        json={"schema": "receipt", "sample_id": "invoice-001"},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error"] == "validation_failed"
+    assert response.headers["x-demo-remaining"] == "2"
+
+
+def test_demo_extract_is_rate_limited_per_client(monkeypatch):
+    monkeypatch.setitem(
+        api_app.dependency_overrides,
+        get_settings,
+        lambda: Settings(
+            api_key=TEST_API_KEY,
+            demo_rate_limit_requests=1,
+            demo_rate_limit_window_seconds=60,
+        ),
+    )
+    payload = {"schema": "invoice", "sample_id": "invoice-001"}
+
+    first = client.post("/demo/extract", json=payload)
+    repeated = client.post("/demo/extract", json=payload)
+
+    assert first.status_code == 200
+    assert first.headers["x-demo-remaining"] == "0"
+    assert repeated.status_code == 429
+    assert repeated.headers["x-demo-remaining"] == "0"
+    assert int(repeated.headers["retry-after"]) > 0
+
+
+def test_demo_extract_rejects_arbitrary_document_text():
+    response = client.post(
+        "/demo/extract",
+        json={
+            "schema": "invoice",
+            "sample_id": "invoice-001",
+            "text": "Arbitrary client-provided document",
+        },
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error"] == "validation_failed"
+
+
+def test_demo_cors_allows_configured_origin_and_exposes_quota_headers():
+    cors_app = create_api_app(
+        Settings(demo_cors_origins="https://hub.example, https://preview.example")
+    )
+    cors_app.dependency_overrides[get_extractor] = lambda: Extractor(
+        FakeProvider([VALID_INVOICE_JSON])
+    )
+    cors_client = TestClient(cors_app)
+
+    preflight = cors_client.options(
+        "/demo/extract",
+        headers={
+            "Origin": "https://hub.example",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+        },
+    )
+    response = cors_client.post(
+        "/demo/extract",
+        headers={"Origin": "https://hub.example"},
+        json={"schema": "invoice", "sample_id": "invoice-001"},
+    )
+
+    assert preflight.status_code == 200
+    assert preflight.headers["access-control-allow-origin"] == "https://hub.example"
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "https://hub.example"
+    assert "X-Demo-Remaining" in response.headers["access-control-expose-headers"]
+
+
+def test_demo_cors_rejects_unconfigured_origin():
+    cors_client = TestClient(
+        create_api_app(Settings(demo_cors_origins="https://hub.example"))
+    )
+
+    response = cors_client.options(
+        "/demo/extract",
+        headers={
+            "Origin": "https://attacker.example",
+            "Access-Control-Request-Method": "POST",
+        },
+    )
+
+    assert response.status_code == 400
+    assert "access-control-allow-origin" not in response.headers
+
+
 def test_extract_openapi_documents_pdf_upload():
     openapi = client.get("/openapi.json").json()
     operation = openapi["paths"]["/extract"]["post"]
@@ -92,6 +198,15 @@ def test_extract_openapi_documents_pdf_upload():
         "in": "header",
         "name": "X-API-Key",
     }
+
+
+def test_demo_openapi_documents_keyless_request_and_quota_headers():
+    openapi = client.get("/openapi.json").json()
+    operation = openapi["paths"]["/demo/extract"]["post"]
+
+    assert "security" not in operation
+    assert "X-Demo-Remaining" in operation["responses"]["200"]["headers"]
+    assert "Retry-After" in operation["responses"]["429"]["headers"]
 
 
 def test_extract_rejects_unknown_schema():

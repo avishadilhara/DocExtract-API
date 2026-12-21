@@ -28,6 +28,12 @@ def test_settings_load_hardening_environment_variables(monkeypatch):
     monkeypatch.setenv("MAX_TEXT_CHARACTERS", "2048")
     monkeypatch.setenv("RATE_LIMIT_REQUESTS", "12")
     monkeypatch.setenv("RATE_LIMIT_WINDOW_SECONDS", "30")
+    monkeypatch.setenv("DEMO_RATE_LIMIT_REQUESTS", "5")
+    monkeypatch.setenv("DEMO_RATE_LIMIT_WINDOW_SECONDS", "120")
+    monkeypatch.setenv(
+        "DEMO_CORS_ORIGINS",
+        "https://hub.example, https://preview.example",
+    )
     monkeypatch.setenv("TRUST_CLOUDFLARE_IP_HEADER", "true")
 
     settings = Settings(_env_file=None)
@@ -37,6 +43,12 @@ def test_settings_load_hardening_environment_variables(monkeypatch):
     assert settings.max_text_characters == 2048
     assert settings.rate_limit_requests == 12
     assert settings.rate_limit_window_seconds == 30
+    assert settings.demo_rate_limit_requests == 5
+    assert settings.demo_rate_limit_window_seconds == 120
+    assert settings.demo_allowed_origins == [
+        "https://hub.example",
+        "https://preview.example",
+    ]
     assert settings.trust_cloudflare_ip_header is True
 
 
@@ -59,6 +71,15 @@ def test_settings_rejects_unsupported_ocr_provider(monkeypatch):
         Settings(_env_file=None)
 
 
+@pytest.mark.parametrize(
+    "origins",
+    ["*", "https://hub.example/path", "ftp://hub.example"],
+)
+def test_settings_rejects_non_exact_demo_cors_origins(origins):
+    with pytest.raises(ValidationError, match="exact HTTP"):
+        Settings(demo_cors_origins=origins, _env_file=None)
+
+
 @pytest.mark.parametrize("engine", [1, 4])
 def test_settings_rejects_unsupported_ocr_space_engine(engine):
     with pytest.raises(ValidationError):
@@ -72,6 +93,8 @@ def test_settings_use_hardening_defaults_when_unconfigured(monkeypatch):
         "MAX_TEXT_CHARACTERS",
         "RATE_LIMIT_REQUESTS",
         "RATE_LIMIT_WINDOW_SECONDS",
+        "DEMO_RATE_LIMIT_REQUESTS",
+        "DEMO_RATE_LIMIT_WINDOW_SECONDS",
         "TRUST_CLOUDFLARE_IP_HEADER",
     ):
         monkeypatch.delenv(name, raising=False)
@@ -83,6 +106,9 @@ def test_settings_use_hardening_defaults_when_unconfigured(monkeypatch):
     assert settings.max_text_characters == 1_000_000
     assert settings.rate_limit_requests == 30
     assert settings.rate_limit_window_seconds == 60
+    assert settings.demo_rate_limit_requests == 3
+    assert settings.demo_rate_limit_window_seconds == 3600
+    assert settings.demo_allowed_origins == []
     assert settings.trust_cloudflare_ip_header is False
 
 
@@ -93,6 +119,8 @@ def test_settings_use_hardening_defaults_when_unconfigured(monkeypatch):
         ("MAX_TEXT_CHARACTERS", "0"),
         ("RATE_LIMIT_REQUESTS", "0"),
         ("RATE_LIMIT_WINDOW_SECONDS", "0"),
+        ("DEMO_RATE_LIMIT_REQUESTS", "0"),
+        ("DEMO_RATE_LIMIT_WINDOW_SECONDS", "0"),
     ],
 )
 def test_settings_reject_non_positive_hardening_limits(monkeypatch, name, value):

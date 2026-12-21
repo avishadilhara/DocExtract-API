@@ -8,6 +8,7 @@ from docextract.app.config import Settings
 from docextract.app.llm.ollama_provider import OllamaProvider
 from docextract.app.llm.openrouter_provider import OpenRouterProvider
 from docextract.app.services.extractor import Extractor
+from eval.compare_ocr import _character_error_rate, _render_pdf_pages
 from eval.eval import (
     EvaluationCase,
     create_provider,
@@ -45,6 +46,23 @@ def test_evaluator_can_select_ollama_without_groq_credentials():
 
     assert isinstance(provider, OllamaProvider)
     assert provider._model == "test-local-model"
+
+
+def test_ocr_comparison_measures_character_errors_and_renders_all_pages(tmp_path):
+    assert _character_error_rate("invoice 12", "invoice 12") == 0
+    assert _character_error_rate("abc", "adc") == 1 / 3
+
+    document = fitz.open()
+    document.new_page().insert_text((72, 72), "First page")
+    document.new_page().insert_text((72, 72), "Second page")
+    pdf_path = tmp_path / "sample.pdf"
+    pdf_path.write_bytes(document.tobytes())
+    document.close()
+
+    page_images = _render_pdf_pages(pdf_path)
+
+    assert len(page_images) == 2
+    assert all(image.startswith(b"\x89PNG\r\n\x1a\n") for image in page_images)
 
 
 def test_evaluator_can_select_openrouter_without_groq_credentials():

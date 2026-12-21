@@ -1,6 +1,6 @@
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from docextract.app.schemas.cv import CV
 from docextract.app.schemas.invoice import Invoice
@@ -18,6 +18,13 @@ DOCUMENT_SCHEMAS: dict[DocumentSchemaName, type[BaseModel]] = {
 class ExtractRequest(BaseModel):
     schema_name: DocumentSchemaName = Field(alias="schema")
     text: str = Field(min_length=1)
+
+
+class DemoExtractRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    schema_name: DocumentSchemaName = Field(alias="schema")
+    sample_id: str = Field(min_length=1)
 
 
 class ExtractMetadata(BaseModel):

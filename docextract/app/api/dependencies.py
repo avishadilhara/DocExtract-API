@@ -36,10 +36,7 @@ def require_api_key(
         )
 
 
-def enforce_rate_limit(
-    request: Request,
-    settings: Annotated[Settings, Depends(get_settings)],
-) -> None:
+def get_client_ip(request: Request, settings: Settings) -> str:
     client_ip = request.client.host if request.client else "unknown"
     if settings.trust_cloudflare_ip_header:
         cloudflare_ip = request.headers.get("cf-connecting-ip")
@@ -48,9 +45,15 @@ def enforce_rate_limit(
                 client_ip = str(ipaddress.ip_address(cloudflare_ip))
             except ValueError:
                 pass
+    return client_ip
 
+
+def enforce_rate_limit(
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> None:
     retry_after = request.app.state.rate_limiter.check(
-        client_ip,
+        get_client_ip(request, settings),
         settings.rate_limit_requests,
         settings.rate_limit_window_seconds,
     )
