@@ -1,9 +1,14 @@
+import pytest
+from pydantic import ValidationError
+
 from docextract.app.config import Settings
 
 
 def test_settings_load_provider_environment_variables(monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "test-key")
     monkeypatch.setenv("GROQ_MODEL", "test-model")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-openrouter-key")
+    monkeypatch.setenv("OPENROUTER_MODEL", "z-ai/glm-5.3:free")
     monkeypatch.setenv("OLLAMA_MODEL", "test-ollama-model")
     monkeypatch.setenv("OLLAMA_BASE_URL", "http://localhost:11434")
 
@@ -11,8 +16,65 @@ def test_settings_load_provider_environment_variables(monkeypatch):
 
     assert settings.groq_api_key.get_secret_value() == "test-key"
     assert settings.groq_model == "test-model"
+    assert settings.openrouter_api_key.get_secret_value() == "test-openrouter-key"
+    assert settings.openrouter_model == "z-ai/glm-5.3:free"
     assert settings.ollama_model == "test-ollama-model"
     assert settings.ollama_base_url == "http://localhost:11434"
+
+
+def test_settings_load_hardening_environment_variables(monkeypatch):
+    monkeypatch.setenv("API_KEY", "test-api-key")
+    monkeypatch.setenv("MAX_REQUEST_SIZE_BYTES", "4096")
+    monkeypatch.setenv("MAX_TEXT_CHARACTERS", "2048")
+    monkeypatch.setenv("RATE_LIMIT_REQUESTS", "12")
+    monkeypatch.setenv("RATE_LIMIT_WINDOW_SECONDS", "30")
+    monkeypatch.setenv("TRUST_CLOUDFLARE_IP_HEADER", "true")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.api_key.get_secret_value() == "test-api-key"
+    assert settings.max_request_size_bytes == 4096
+    assert settings.max_text_characters == 2048
+    assert settings.rate_limit_requests == 12
+    assert settings.rate_limit_window_seconds == 30
+    assert settings.trust_cloudflare_ip_header is True
+
+
+def test_settings_use_hardening_defaults_when_unconfigured(monkeypatch):
+    for name in (
+        "API_KEY",
+        "MAX_REQUEST_SIZE_BYTES",
+        "MAX_TEXT_CHARACTERS",
+        "RATE_LIMIT_REQUESTS",
+        "RATE_LIMIT_WINDOW_SECONDS",
+        "TRUST_CLOUDFLARE_IP_HEADER",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+    settings = Settings(_env_file=None)
+
+    assert settings.api_key is None
+    assert settings.max_request_size_bytes == 5 * 1024 * 1024
+    assert settings.max_text_characters == 1_000_000
+    assert settings.rate_limit_requests == 30
+    assert settings.rate_limit_window_seconds == 60
+    assert settings.trust_cloudflare_ip_header is False
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("MAX_REQUEST_SIZE_BYTES", "0"),
+        ("MAX_TEXT_CHARACTERS", "0"),
+        ("RATE_LIMIT_REQUESTS", "0"),
+        ("RATE_LIMIT_WINDOW_SECONDS", "0"),
+    ],
+)
+def test_settings_reject_non_positive_hardening_limits(monkeypatch, name, value):
+    monkeypatch.setenv(name, value)
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
 
 
 def test_settings_can_be_created_without_groq_configuration(monkeypatch):
@@ -23,3 +85,5 @@ def test_settings_can_be_created_without_groq_configuration(monkeypatch):
 
     assert settings.groq_api_key is None
     assert settings.groq_model is None
+    assert settings.openrouter_api_key is None
+    assert settings.openrouter_model is None

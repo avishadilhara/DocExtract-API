@@ -36,6 +36,11 @@ class ExtractErrorMetadata(BaseModel):
 
 
 class ExtractErrorResponse(BaseModel):
-    error: Literal["validation_failed", "pdf_extraction_failed"]
+    error: Literal[
+        "validation_failed",
+        "pdf_extraction_failed",
+        "provider_unavailable",
+        "provider_error",
+    ]
     detail: str
     meta: ExtractErrorMetadata

@@ -8,6 +8,8 @@ from docextract.app.services.extractor import (
 
 
 class FakeProvider:
+    name = "fake"
+
     def __init__(self, outputs: list[str]):
         self.outputs = outputs
         self.calls = 0

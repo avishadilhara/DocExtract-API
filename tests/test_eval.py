@@ -1,19 +1,27 @@
 import json
+from pathlib import Path
 
+import httpx
 import pymupdf as fitz
 
 from docextract.app.config import Settings
 from docextract.app.llm.ollama_provider import OllamaProvider
+from docextract.app.llm.openrouter_provider import OpenRouterProvider
 from docextract.app.services.extractor import Extractor
 from eval.eval import (
+    EvaluationCase,
     create_provider,
+    discover_free_openrouter_models,
     evaluate_cases,
     load_cases,
+    select_balanced_cases,
     summarize_results,
 )
 
 
 class FakeProvider:
+    name = "fake"
+
     def __init__(self, outputs: list[str]):
         self.outputs = outputs
         self.calls = 0
@@ -39,6 +47,72 @@ def test_evaluator_can_select_ollama_without_groq_credentials():
     assert provider._model == "test-local-model"
 
 
+def test_evaluator_can_select_openrouter_without_groq_credentials():
+    settings = Settings(
+        _env_file=None,
+        openrouter_api_key="test-key",
+        openrouter_model="z-ai/glm-5.3:free",
+    )
+
+    provider = create_provider("openrouter", settings)
+
+    assert isinstance(provider, OpenRouterProvider)
+    assert provider._model == "z-ai/glm-5.3:free"
+
+
+def test_discovers_only_free_models_with_json_response_format(monkeypatch):
+    models = [
+        {
+            "id": "z-ai/glm-5.3:free",
+            "pricing": {"prompt": "0", "completion": "0"},
+            "supported_parameters": ["response_format"],
+        },
+        {
+            "id": "prime-intellect/intellect-4:free",
+            "pricing": {"prompt": 0, "completion": 0},
+            "supported_parameters": ["structured_outputs"],
+        },
+        {
+            "id": "paid/model",
+            "pricing": {"prompt": "0.01", "completion": "0.02"},
+            "supported_parameters": ["response_format"],
+        },
+        {
+            "id": "not-suffixed-free",
+            "pricing": {"prompt": "0", "completion": "0"},
+            "supported_parameters": ["response_format"],
+        },
+    ]
+    response = httpx.Response(
+        200,
+        json={"data": models},
+        request=httpx.Request("GET", "https://openrouter.ai/api/v1/models"),
+    )
+    monkeypatch.setattr(
+        "eval.eval.httpx.get",
+        lambda *args, **kwargs: response,
+    )
+
+    assert discover_free_openrouter_models() == ["z-ai/glm-5.3:free"]
+
+
+def test_select_balanced_cases_round_robins_document_schemas():
+    cases = [
+        EvaluationCase("cv-001", "cv", Path("cv.txt"), {}),
+        EvaluationCase("cv-002", "cv", Path("cv2.txt"), {}),
+        EvaluationCase("invoice-001", "invoice", Path("invoice.txt"), {}),
+        EvaluationCase("receipt-001", "receipt", Path("receipt.txt"), {}),
+    ]
+
+    selected = select_balanced_cases(cases, 3)
+
+    assert [case.sample_id for case in selected] == [
+        "cv-001",
+        "invoice-001",
+        "receipt-001",
+    ]
+
+
 def _write_label(labels_dir, sample_id, schema, input_file, expected):
     label = {
         "schema": schema,
@@ -58,7 +132,9 @@ def test_evaluation_scores_text_pdf_and_retry_failure(tmp_path):
     samples_dir.mkdir()
     labels_dir.mkdir()
 
-    cv_text = "RESUME\nName: Maya Ellery\nEmail: maya.ellery@example.com\nSkills: Python, SQL"
+    cv_text = (
+        "RESUME\nName: Maya Ellery\nEmail: maya.ellery@example.com\nSkills: Python, SQL"
+    )
     (samples_dir / "cv-001.txt").write_text(cv_text, encoding="utf-8")
     cv_expected = {
         "full_name": "Maya Ellery",

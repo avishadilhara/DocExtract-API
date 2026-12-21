@@ -5,6 +5,8 @@ from docextract.app.llm.base import LLMProvider
 
 
 class OllamaProvider(LLMProvider):
+    name = "ollama"
+
     def __init__(self, settings: Settings):
         if settings.ollama_model is None:
             raise ValueError("OLLAMA_MODEL must be configured.")

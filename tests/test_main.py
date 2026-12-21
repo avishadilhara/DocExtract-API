@@ -1,13 +1,49 @@
+import io
+import json
+import logging
+import uuid
+
+import pytest
 from fastapi.testclient import TestClient
 
+from docextract.app.api.dependencies import get_settings
 from docextract.app.api.routes import get_extractor
-from docextract.app.main import app
+from docextract.app.config import Settings
+from docextract.app.main import api_app, app, request_logger
+from docextract.app.middleware import (
+    JsonLogFormatter,
+    RequestBodyLimitMiddleware,
+)
+from docextract.app.rate_limit import InMemoryRateLimiter
 from docextract.app.services.extractor import Extractor
 
-client = TestClient(app)
+TEST_API_KEY = "test-api-key"
+client = TestClient(app, headers={"x-api-key": TEST_API_KEY})
+
+
+@pytest.fixture(autouse=True)
+def configure_test_app(monkeypatch):
+    monkeypatch.setitem(
+        api_app.dependency_overrides,
+        get_settings,
+        lambda: Settings(api_key=TEST_API_KEY),
+    )
+    monkeypatch.setitem(
+        api_app.dependency_overrides,
+        get_extractor,
+        lambda: Extractor(FakeProvider([VALID_INVOICE_JSON])),
+    )
+    monkeypatch.setattr(
+        api_app.state,
+        "rate_limiter",
+        InMemoryRateLimiter(),
+        raising=False,
+    )
 
 
 class FakeProvider:
+    name = "fake"
+
     def __init__(self, outputs: list[str]):
         self.outputs = outputs
         self.calls = 0
@@ -31,9 +67,9 @@ def test_health():
 
 
 def test_extract_openapi_documents_pdf_upload():
-    request_body = client.get("/openapi.json").json()["paths"]["/extract"]["post"][
-        "requestBody"
-    ]
+    openapi = client.get("/openapi.json").json()
+    operation = openapi["paths"]["/extract"]["post"]
+    request_body = operation["requestBody"]
     multipart_schema = request_body["content"]["multipart/form-data"]["schema"]
 
     assert multipart_schema["properties"]["file"] == {
@@ -46,6 +82,12 @@ def test_extract_openapi_documents_pdf_upload():
         "cv",
     ]
     assert "application/json" in request_body["content"]
+    security_name = next(iter(operation["security"][0]))
+    assert openapi["components"]["securitySchemes"][security_name] == {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-API-Key",
+    }
 
 
 def test_extract_rejects_unknown_schema():
@@ -64,6 +106,188 @@ def test_extract_rejects_empty_text():
     )
 
     assert response.status_code == 422
+
+
+def test_extract_rejects_missing_api_key():
+    anonymous_client = TestClient(app)
+    response = anonymous_client.post(
+        "/extract",
+        json={"schema": "invoice", "text": "Invoice text"},
+    )
+
+    assert response.status_code == 401
+    assert response.headers["www-authenticate"] == "API-Key"
+
+
+def test_extract_fails_closed_when_api_key_is_unconfigured(monkeypatch):
+    monkeypatch.setitem(
+        api_app.dependency_overrides,
+        get_settings,
+        lambda: Settings(api_key=None),
+    )
+
+    response = client.post(
+        "/extract",
+        json={"schema": "invoice", "text": "Invoice text"},
+    )
+
+    assert response.status_code == 503
+
+
+def test_extract_rejects_invalid_api_key():
+    response = client.post(
+        "/extract",
+        json={"schema": "invoice", "text": "Invoice text"},
+        headers={"x-api-key": "invalid-key"},
+    )
+
+    assert response.status_code == 401
+
+
+def test_extract_rejects_text_over_configured_limit(monkeypatch):
+    provider = FakeProvider([VALID_INVOICE_JSON])
+    monkeypatch.setitem(
+        api_app.dependency_overrides,
+        get_extractor,
+        lambda: Extractor(provider),
+    )
+    monkeypatch.setitem(
+        api_app.dependency_overrides,
+        get_settings,
+        lambda: Settings(api_key=TEST_API_KEY, max_text_characters=3),
+    )
+    response = client.post("/extract", json={"schema": "invoice", "text": "four"})
+
+    assert response.status_code == 413
+    assert response.json()["detail"] == (
+        "Document text exceeds the configured length limit."
+    )
+    assert provider.calls == 0
+
+
+def test_extract_rejects_request_body_over_configured_limit():
+    limited_client = TestClient(
+        RequestBodyLimitMiddleware(app, max_body_size=32)
+    )
+
+    response = limited_client.post(
+        "/extract",
+        json={"schema": "invoice", "text": "Invoice text"},
+    )
+
+    assert response.status_code == 413
+    assert response.json()["detail"] == (
+        "Request body exceeds the configured size limit."
+    )
+
+
+def test_extract_rejects_streamed_body_over_configured_limit():
+    limited_client = TestClient(
+        RequestBodyLimitMiddleware(app, max_body_size=8),
+    )
+
+    response = limited_client.post(
+        "/extract",
+        content=iter([b'{"schema"', b':"invoice"}']),
+        headers={"content-type": "application/json"},
+    )
+
+    assert response.status_code == 413
+
+
+def test_extract_is_rate_limited_per_client(monkeypatch):
+    provider = FakeProvider([VALID_INVOICE_JSON, VALID_INVOICE_JSON])
+    monkeypatch.setitem(
+        api_app.dependency_overrides,
+        get_extractor,
+        lambda: Extractor(provider),
+    )
+    monkeypatch.setitem(
+        api_app.dependency_overrides,
+        get_settings,
+        lambda: Settings(
+            api_key=TEST_API_KEY,
+            rate_limit_requests=2,
+            rate_limit_window_seconds=60,
+        ),
+    )
+
+    payload = {"schema": "invoice", "text": "Invoice text"}
+    assert client.post("/extract", json=payload).status_code == 200
+    assert client.post("/extract", json=payload).status_code == 200
+    response = client.post("/extract", json=payload)
+
+    assert response.status_code == 429
+    assert int(response.headers["retry-after"]) > 0
+    assert provider.calls == 2
+
+
+def test_rate_limit_uses_cloudflare_client_ip_when_trusted(monkeypatch):
+    provider = FakeProvider([VALID_INVOICE_JSON, VALID_INVOICE_JSON])
+    monkeypatch.setitem(
+        api_app.dependency_overrides,
+        get_extractor,
+        lambda: Extractor(provider),
+    )
+    monkeypatch.setitem(
+        api_app.dependency_overrides,
+        get_settings,
+        lambda: Settings(
+            api_key=TEST_API_KEY,
+            rate_limit_requests=1,
+            trust_cloudflare_ip_header=True,
+        ),
+    )
+    payload = {"schema": "invoice", "text": "Invoice text"}
+
+    first = client.post(
+        "/extract",
+        json=payload,
+        headers={"cf-connecting-ip": "198.51.100.10"},
+    )
+    repeated = client.post(
+        "/extract",
+        json=payload,
+        headers={"cf-connecting-ip": "198.51.100.10"},
+    )
+    other_client = client.post(
+        "/extract",
+        json=payload,
+        headers={"cf-connecting-ip": "198.51.100.11"},
+    )
+
+    assert first.status_code == 200
+    assert repeated.status_code == 429
+    assert other_client.status_code == 200
+
+
+def test_request_id_and_json_logs_exclude_document_and_api_key(monkeypatch):
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(JsonLogFormatter())
+    original_handlers = request_logger.handlers
+    request_logger.handlers = [handler]
+    try:
+        response = client.post(
+            "/extract",
+            json={"schema": "invoice", "text": "private document contents"},
+            headers={"x-api-key": "private-api-key"},
+        )
+    finally:
+        request_logger.handlers = original_handlers
+        handler.close()
+
+    request_id = response.headers["x-request-id"]
+    uuid.UUID(request_id)
+    log_entry = json.loads(stream.getvalue())
+
+    assert response.status_code == 401
+    assert log_entry["request_id"] == request_id
+    assert log_entry["method"] == "POST"
+    assert log_entry["path"] == "/extract"
+    assert log_entry["status_code"] == 401
+    assert "private document contents" not in stream.getvalue()
+    assert "private-api-key" not in stream.getvalue()
 
 
 def test_extract_rejects_malformed_json():
@@ -111,7 +335,7 @@ def test_extract_returns_pdf_error_for_invalid_pdf():
 
 
 def test_extract_returns_validated_invoice():
-    app.dependency_overrides[get_extractor] = lambda: Extractor(
+    api_app.dependency_overrides[get_extractor] = lambda: Extractor(
         FakeProvider([VALID_INVOICE_JSON])
     )
     try:
@@ -120,23 +344,24 @@ def test_extract_returns_validated_invoice():
             json={"schema": "invoice", "text": "Invoice text"},
         )
     finally:
-        app.dependency_overrides.pop(get_extractor, None)
+        api_app.dependency_overrides.pop(get_extractor, None)
 
     assert response.status_code == 200
     assert response.json()["data"]["invoice_number"] == "INV-001"
+    assert response.json()["meta"]["provider"] == "fake"
     assert response.json()["meta"]["retries"] == 0
 
 
 def test_extract_returns_structured_422_after_retry_fails():
     provider = FakeProvider(["not JSON", "still not JSON"])
-    app.dependency_overrides[get_extractor] = lambda: Extractor(provider)
+    api_app.dependency_overrides[get_extractor] = lambda: Extractor(provider)
     try:
         response = client.post(
             "/extract",
             json={"schema": "invoice", "text": "Invoice text"},
         )
     finally:
-        app.dependency_overrides.pop(get_extractor, None)
+        api_app.dependency_overrides.pop(get_extractor, None)
 
     assert response.status_code == 422
     assert response.json()["error"] == "validation_failed"
@@ -154,7 +379,7 @@ def test_extract_accepts_pdf_upload():
     pdf_bytes = document.tobytes()
     document.close()
 
-    app.dependency_overrides[get_extractor] = lambda: Extractor(
+    api_app.dependency_overrides[get_extractor] = lambda: Extractor(
         FakeProvider([VALID_INVOICE_JSON])
     )
     try:
@@ -164,7 +389,7 @@ def test_extract_accepts_pdf_upload():
             files={"file": ("invoice.pdf", pdf_bytes, "application/pdf")},
         )
     finally:
-        app.dependency_overrides.pop(get_extractor, None)
+        api_app.dependency_overrides.pop(get_extractor, None)
 
     assert response.status_code == 200
     assert response.json()["data"]["invoice_number"] == "INV-001"

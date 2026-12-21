@@ -16,6 +16,7 @@ class ExtractionValidationError(Exception):
 class ExtractionResult(BaseModel):
     data: dict[str, Any]
     retries: int
+    provider: str
 
 
 class Extractor:
@@ -56,7 +57,11 @@ class Extractor:
             try:
                 output = self.provider.generate(prompt)
                 data = self.parse_and_validate(output, document_model)
-                return ExtractionResult(data=data, retries=retries)
+                return ExtractionResult(
+                    data=data,
+                    retries=retries,
+                    provider=self.provider.name,
+                )
             except (json.JSONDecodeError, ValidationError) as exc:
                 if retries == 1:
                     raise ExtractionValidationError(
