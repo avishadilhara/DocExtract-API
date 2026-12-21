@@ -129,7 +129,7 @@ docextract/
 | 8 | Build 20-30 labelled samples, write `eval.py` | Per-field accuracy table printed | Complete (24 synthetic samples; results in README) |
 | 9 | Hardening: size limits, rate limiting, API key, JSON logs, request IDs | Abuse cases tested | Complete locally (trusted/untrusted forwarded-IP tests pass; Render proxy behavior still needs verification) |
 | 10 | Multi-stage Dockerfile (non-root, healthcheck), `docker-compose.yml` | `docker compose up` works clean | Complete; both `INSTALL_OCR` variants rebuilt and smoke-tested locally |
-| 11 | GitHub Actions: lint, test, build image, push to GHCR | Green pipeline on main | Local CI equivalents pass (Ruff, 94 tests, `INSTALL_OCR=1` Docker build); updated GitHub Actions run and GHCR publish await committing/pushing these changes |
+| 11 | GitHub Actions: lint, test, build image, push to GHCR | Green pipeline on main | Complete — [run 50750068557](https://github.com/avishadilhara/DocExtract-API/actions/runs/50750068557) passed lint, tests, Docker build, and GHCR publish |
 | 12 | Make the deployed build Render-ready and deploy (see Day 12 checklist) | Public API URL passes smoke tests | **Next** |
 | 13 | Uptime check, `/stats`, full README with diagram, curl examples, eval results | README complete | Not started |
 | 14 | Hub page for DocExtract, 2-minute demo video, LinkedIn post, tag `v1.0.0` | Release published | Not started |
@@ -146,7 +146,7 @@ docextract/
 8. **Deploy after CI.** Add a final CI job that calls the Render deploy hook, only on `main` and only after lint, tests and the Docker build pass. Store the hook as a GitHub secret.
 9. **Smoke tests from outside your network:** `/health`, one text extraction, one text-PDF, one image or scanned PDF, a request without a key (expect 401), and a burst (expect 429). Record the URL and the cold-start time in the README.
 
-**Local implementation checkpoint:** The OCR provider interface, OCR.space/Tesseract adapters, image upload path, scanned-page integration, slim-image build argument, Render `PORT` handling, and mocked tests are implemented. Both Docker image variants build; the slim image passed health, text extraction, and live image OCR tests at `512 MiB` / `0.1 CPU` (169.7 MiB observed memory), while the local image contains Tesseract English/Sinhala data. Local CI equivalents pass: Ruff, all 94 tests, and the `INSTALL_OCR=1` Docker build. The updated GitHub Actions run and GHCR publish remain pending because the changes are uncommitted. One synthetic English invoice passed a live OCR.space Engine 2/3 smoke check and a full OCR.space/Groq API smoke check; the latter had one amount-format mismatch under exact string comparison. Broader English OCR evaluation, text/scanned PDF container checks, Render proxy verification, the keyless demo/CORS, deploy hook, and deployment remain pending. Scanned-Sinhala OCR validation is deferred for v1 and is not a Day 12 gate.
+**Local implementation checkpoint:** The OCR provider interface, OCR.space/Tesseract adapters, image upload path, scanned-page integration, slim-image build argument, Render `PORT` handling, and mocked tests are implemented. Both Docker image variants build; the slim image passed health, text extraction, and live image OCR tests at `512 MiB` / `0.1 CPU` (169.7 MiB observed memory), while the local image contains Tesseract English/Sinhala data. GitHub Actions run 50750068557 passed lint, all 94 tests, Docker build, and GHCR publish. One synthetic English invoice passed a live OCR.space Engine 2/3 smoke check and a full OCR.space/Groq API smoke check; the latter had one amount-format mismatch under exact string comparison. Broader English OCR evaluation, text/scanned PDF container checks, Render proxy verification, the keyless demo/CORS, deploy hook, and deployment remain pending. Scanned-Sinhala OCR validation is deferred for v1 and is not a Day 12 gate.
 
 ## 6. API sketch
 
@@ -224,7 +224,7 @@ Other endpoints: `GET /health`, `GET /stats` (counters reset on spin-down).
 ## 11. Definition of done
 
 - [ ] Public API URL works
-- [ ] CI is green for the OCR-provider changes (previous successful main run: 50723787530)
+- [x] CI is green for the OCR-provider changes (run 50750068557)
 - [ ] Tests run without network access (prove with a no-network container run)
 - [ ] README includes architecture diagram and eval table
 - [ ] Image/scan input works through the free OCR provider
