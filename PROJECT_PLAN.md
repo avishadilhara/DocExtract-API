@@ -95,12 +95,12 @@ docextract/
 
 | Day | Task | Done when | Status |
 |-----|------|-----------|--------|
-| 1 | Repo, venv or `uv`, ruff, pre-commit, FastAPI skeleton, `/health`, first pytest | `pytest` passes locally | Complete |
-| 2 | Pydantic schemas for 3 document types, written test-first | Schema unit tests pass | Complete |
-| 3 | LLM client interface, hosted API providers, env-var config | Configured providers return text | Complete |
-| 4 | `/extract` endpoint, validate-retry loop, structured errors | Bad output returns clean 422 | Complete |
-| 5 | PDF text extraction, fallback for scanned pages | Text and PDF inputs both work | Complete |
-| 6-7 | Mock LLM in tests, raise coverage | 80%+ coverage on core logic | Complete — 37 tests pass; 94.57% total application coverage |
+| 1 | Repo, venv or `uv`, ruff, pre-commit, FastAPI skeleton, `/health`, first pytest | `pytest` passes locally | Complete — `uv`, Ruff, pytest and pre-commit configured; `/health` tested |
+| 2 | Pydantic schemas for 3 document types, written test-first | Schema unit tests pass | Complete — invoice, receipt and CV schemas with tests |
+| 3 | LLM client interface, hosted API providers, env-var config | Configured providers return text | Complete — provider interface, Groq integration and environment-based configuration |
+| 4 | `/extract` endpoint, validate-retry loop, structured errors | Bad output returns clean 422 | Complete — extraction endpoint retries invalid output once, then returns structured errors |
+| 5 | PDF text extraction, fallback for scanned pages | Text and PDF inputs both work | Complete — PDF text extraction with OCR fallback for scanned pages |
+| 6-7 | Mock LLM in tests, raise coverage | 80%+ coverage on core logic | Complete — mocked-provider tests; 37 tests at the milestone, now 65 tests and 90.82% total application coverage |
 
 ### Week 2: production-grade and demo
 
@@ -109,18 +109,18 @@ docextract/
 | 8 | Build 20-30 labelled samples, write `eval.py` | Per-field accuracy table printed | Complete — 24 synthetic labelled samples; Groq and Ollama results recorded in README |
 | 9 | Hardening: size limits, rate limiting, API key, JSON logs, request IDs | Abuse cases tested | Complete — 65 tests pass; 90.82% total application coverage; abuse cases tested |
 | 10 | Multi-stage Dockerfile (non-root, healthcheck), `docker-compose.yml` | `docker compose up` works clean | Complete — image built; container healthy and verified non-root with English/Sinhala OCR |
-| 11 | GitHub Actions: lint, test, build image, push to GHCR | Green pipeline on main | Complete — main run 50720512285 passed lint, tests, and GHCR image build/publish |
+| 11 | GitHub Actions: lint, test, build image, push to GHCR | Green pipeline on main | Complete — run 50723787530 passed lint, tests, Docker build and GHCR publish on `main` |
 | 12 | Deploy FastAPI as a Render Web Service with hosted inference; add a separate demo page | Public API URL works | Not started |
 | 13 | Uptime monitoring, `/stats`, full README with diagram, curl examples, eval results | README complete | Not started — evaluation results are documented; other README and monitoring work remains |
 | 14 | 2-minute demo video, LinkedIn post, tag `v1.0.0` | Release published | Not started |
 
-**Day 1 status: Complete.** `uv run pytest`, `uv run ruff check .`, and `uv run pre-commit run --all-files` pass. The Git pre-commit hook is installed.
+**Progress through Day 11:**
 
-**Progress through Day 9:** Days 1-9 are complete. Day 9 hardening covers request and text limits, API-key authentication, per-IP rate limiting, JSON request logs, and request IDs; tests verify the abuse cases and ensure logs exclude document contents and API keys. OpenRouter is integrated as a hosted fallback and is available in the evaluation CLI. The full test suite passes 65 tests with 90.82% total application coverage. The evaluation set has 24 synthetic samples (8 per schema, including 3 Sinhala text samples). Recorded results are in the README: Groq `openai/gpt-oss-20b` achieved 88.5% field accuracy; historical local Ollama `gemma3:4b` evaluation also achieved 88.5%, with two invoice-total validation failures due to thousands separators rejected by the current Decimal schema. A three-sample OpenRouter free-model comparison found four available models tied at 91.7% field accuracy and 66.7% exact-document accuracy; five other candidates returned upstream HTTP 429s, so there is not yet a reliable free-model winner. The deployed service uses hosted APIs only. Generated evaluation inputs and labels are Git-ignored and can be recreated with `uv run python -m eval.generate_samples`.
-
-**Day 10:** Complete. Added a multi-stage, non-root Docker image with multilingual Tesseract OCR (English and Sinhala language packs), a `/health` container healthcheck, and Compose configuration that passes credentials from environment variables without baking them into the image. Verified the Compose build and startup, healthy `/health` response, non-root `app` user, and installed `eng`/`sin` OCR languages; then stopped and removed the test container and network.
-
-**Day 11:** Complete. GitHub Actions runs lint and tests on pushes and pull requests, builds the Docker image for both, and publishes `latest` and commit-SHA tags to GHCR on pushes to `main`. Run 50720512285 completed successfully on `main`.
+- **Days 1-7 — Core API:** Set up the Python project with `uv`, Ruff and pre-commit; added FastAPI health checks, Pydantic schemas for invoices/receipts/CVs, hosted LLM provider integrations, `/extract` validation with one retry, PDF text extraction and OCR fallback. Tests use mocked providers rather than real LLM calls.
+- **Day 8 — Evaluation:** Added 24 synthetic labelled samples (8 per schema, including 3 Sinhala text samples) and the evaluation CLI. Recorded results include 88.5% field accuracy for Groq `openai/gpt-oss-20b` and historical Ollama `gemma3:4b`; results and limitations are documented in the README.
+- **Day 9 — Hardening:** Added request/text size limits, API-key authentication, per-IP rate limiting, JSON request logs and request IDs. Tests cover abuse cases and verify logs omit document contents and API keys. OpenRouter is available as the hosted fallback. The current suite passes 65 tests with 90.82% total application coverage. A small OpenRouter comparison is documented in the README; upstream HTTP 429s mean it does not establish a reliable free-model winner. Generated evaluation inputs and labels are Git-ignored and can be recreated with `uv run python -m eval.generate_samples`.
+- **Day 10 — Containers:** Added a multi-stage, non-root Docker image with English and Sinhala Tesseract language packs, a `/health` healthcheck and Compose configuration that passes credentials through environment variables. Verified the image build and Compose startup, healthy `/health` response, non-root `app` user and `eng`/`sin` OCR languages; stopped and removed the test container and network afterward.
+- **Day 11 — CI/CD:** Added GitHub Actions to run Ruff and pytest on pushes to `main` and pull requests targeting `main`, build the Docker image, and publish commit-SHA and `latest` tags to GHCR on pushes to `main`. Run [50723787530](https://github.com/avishadilhara/DocExtract-API/actions/runs/50723787530) completed successfully.
 
 ## 6. API sketch
 
@@ -167,9 +167,9 @@ Other endpoints: `GET /health`, `GET /stats`.
 
 ## 9. CI/CD
 
-1. On every push: ruff, pytest (mocked LLM), coverage report.
-2. On main: build the Docker image and push to GHCR.
-3. Deploy: Render deploys from the connected repository or a deploy hook.
+1. On pushes to `main` and pull requests targeting `main`: Ruff and pytest (mocked LLM, with coverage threshold).
+2. On those events: build the Docker image; on pushes to `main`, publish commit-SHA and `latest` tags to GHCR.
+3. Deployment: not configured yet; Day 12 deploys to Render from the connected repository or a deploy hook.
 
 ## 10. Risks and mitigations
 
@@ -184,7 +184,7 @@ Other endpoints: `GET /health`, `GET /stats`.
 ## 11. Definition of done
 
 - [ ] Public URL works
-- [ ] CI is green
+- [x] CI is green
 - [ ] Tests run without network access
 - [ ] README includes architecture diagram and eval table
 - [ ] Demo video recorded
