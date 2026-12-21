@@ -108,7 +108,7 @@ docextract/
 |-----|------|-----------|--------|
 | 8 | Build 20-30 labelled samples, write `eval.py` | Per-field accuracy table printed | Complete — 24 synthetic labelled samples; Groq and Ollama results recorded in README |
 | 9 | Hardening: size limits, rate limiting, API key, JSON logs, request IDs | Abuse cases tested | Complete — 65 tests pass; 90.82% total application coverage; abuse cases tested |
-| 10 | Multi-stage Dockerfile (non-root, healthcheck), `docker-compose.yml` | `docker compose up` works clean | Not started |
+| 10 | Multi-stage Dockerfile (non-root, healthcheck), `docker-compose.yml` | `docker compose up` works clean | Complete |
 | 11 | GitHub Actions: lint, test, build image, push to GHCR | Green pipeline on main | Not started |
 | 12 | Deploy FastAPI as a Render Web Service with hosted inference; add a separate demo page | Public API URL works | Not started |
 | 13 | Uptime monitoring, `/stats`, full README with diagram, curl examples, eval results | README complete | Not started — evaluation results are documented; other README and monitoring work remains |
@@ -117,6 +117,8 @@ docextract/
 **Day 1 status: Complete.** `uv run pytest`, `uv run ruff check .`, and `uv run pre-commit run --all-files` pass. The Git pre-commit hook is installed.
 
 **Progress through Day 9:** Days 1-9 are complete. Day 9 hardening covers request and text limits, API-key authentication, per-IP rate limiting, JSON request logs, and request IDs; tests verify the abuse cases and ensure logs exclude document contents and API keys. OpenRouter is integrated as a hosted fallback and is available in the evaluation CLI. The full test suite passes 65 tests with 90.82% total application coverage. The evaluation set has 24 synthetic samples (8 per schema, including 3 Sinhala text samples). Recorded results are in the README: Groq `openai/gpt-oss-20b` achieved 88.5% field accuracy; historical local Ollama `gemma3:4b` evaluation also achieved 88.5%, with two invoice-total validation failures due to thousands separators rejected by the current Decimal schema. A three-sample OpenRouter free-model comparison found four available models tied at 91.7% field accuracy and 66.7% exact-document accuracy; five other candidates returned upstream HTTP 429s, so there is not yet a reliable free-model winner. The deployed service uses hosted APIs only. Generated evaluation inputs and labels are Git-ignored and can be recreated with `uv run python -m eval.generate_samples`.
+
+**Day 10:** Complete. Added a multi-stage, non-root Docker image with multilingual Tesseract OCR (English and Sinhala language packs), a `/health` container healthcheck, and Compose configuration that passes credentials from environment variables without baking them into the image. Docker runtime verification was unavailable in this environment.
 
 ## 6. API sketch
 

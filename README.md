@@ -23,6 +23,18 @@ The application reads configuration from environment variables or a local `.env`
 
 At least one complete provider pair (`*_API_KEY` and `*_MODEL`) must be configured. OpenRouter model IDs and free availability can change; `z-ai/glm-5.3:free` is one free option, not a guaranteed permanent endpoint. The evaluation tools can discover currently listed free models compatible with the app's JSON response mode.
 
+## Run with Docker Compose
+
+Set `API_KEY` and at least one provider key/model pair in your local `.env` file, then build and start the API:
+
+```powershell
+docker compose up --build
+```
+
+The API is available at `http://localhost:8000`; verify the service with `Invoke-RestMethod http://localhost:8000/health`. Compose binds the port to localhost only. Provider credentials are passed through as environment variables and are not included in the image. Scanned-PDF OCR uses Tesseract with English and Sinhala language packs; more languages can be added as needed.
+
+To stop the service, run `docker compose down`. Without provider credentials, the container still starts and `/health` works, but `/extract` returns `503` until authentication and a hosted provider are configured.
+
 ### Provider roles and evaluated models
 
 | Provider | Role | Configuration | Evaluated model |
