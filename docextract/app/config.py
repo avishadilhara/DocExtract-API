@@ -1,4 +1,6 @@
-from pydantic import Field, SecretStr
+from typing import Literal
+
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -9,6 +11,9 @@ class Settings(BaseSettings):
     openrouter_model: str | None = None
     ollama_model: str | None = None
     ollama_base_url: str = "http://localhost:11434"
+    ocr_provider: Literal["tesseract", "ocr_space"] = "tesseract"
+    ocr_space_api_key: SecretStr | None = None
+    ocr_space_engine: int = Field(default=3, ge=2, le=3)
     api_key: SecretStr | None = None
     max_request_size_bytes: int = Field(default=5 * 1024 * 1024, gt=0)
     max_text_characters: int = Field(default=1_000_000, gt=0)
@@ -20,3 +25,10 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
     )
+
+    @field_validator("ocr_space_engine")
+    @classmethod
+    def validate_ocr_space_engine(cls, value: int) -> int:
+        if value not in {2, 3}:
+            raise ValueError("OCR_SPACE_ENGINE must be 2 or 3.")
+        return value

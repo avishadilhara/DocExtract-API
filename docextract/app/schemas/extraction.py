@@ -39,6 +39,8 @@ class ExtractErrorResponse(BaseModel):
     error: Literal[
         "validation_failed",
         "pdf_extraction_failed",
+        "image_extraction_failed",
+        "ocr_unavailable",
         "provider_unavailable",
         "provider_error",
     ]

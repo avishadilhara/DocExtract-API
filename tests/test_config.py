@@ -40,6 +40,31 @@ def test_settings_load_hardening_environment_variables(monkeypatch):
     assert settings.trust_cloudflare_ip_header is True
 
 
+def test_settings_loads_ocr_environment_variables(monkeypatch):
+    monkeypatch.setenv("OCR_PROVIDER", "ocr_space")
+    monkeypatch.setenv("OCR_SPACE_API_KEY", "test-ocr-key")
+    monkeypatch.setenv("OCR_SPACE_ENGINE", "3")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.ocr_provider == "ocr_space"
+    assert settings.ocr_space_api_key.get_secret_value() == "test-ocr-key"
+    assert settings.ocr_space_engine == 3
+
+
+def test_settings_rejects_unsupported_ocr_provider(monkeypatch):
+    monkeypatch.setenv("OCR_PROVIDER", "unknown")
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+
+
+@pytest.mark.parametrize("engine", [1, 4])
+def test_settings_rejects_unsupported_ocr_space_engine(engine):
+    with pytest.raises(ValidationError):
+        Settings(ocr_space_engine=engine, _env_file=None)
+
+
 def test_settings_use_hardening_defaults_when_unconfigured(monkeypatch):
     for name in (
         "API_KEY",

@@ -5,7 +5,10 @@ import uuid
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
+from docextract.app.api import routes
 from docextract.app.api.dependencies import get_settings
 from docextract.app.api.routes import get_extractor
 from docextract.app.config import Settings
@@ -75,6 +78,7 @@ def test_extract_openapi_documents_pdf_upload():
     assert multipart_schema["properties"]["file"] == {
         "type": "string",
         "format": "binary",
+        "description": "PDF, PNG, JPEG, GIF, TIFF, or BMP document.",
     }
     assert multipart_schema["properties"]["schema"]["enum"] == [
         "invoice",
@@ -261,6 +265,74 @@ def test_rate_limit_uses_cloudflare_client_ip_when_trusted(monkeypatch):
     assert other_client.status_code == 200
 
 
+def test_rate_limit_uses_forwarded_ip_only_for_trusted_proxy(monkeypatch):
+    monkeypatch.setitem(
+        api_app.dependency_overrides,
+        get_settings,
+        lambda: Settings(
+            api_key=TEST_API_KEY,
+            rate_limit_requests=1,
+            rate_limit_window_seconds=60,
+        ),
+    )
+    proxied_client = TestClient(
+        ProxyHeadersMiddleware(app, trusted_hosts="*"),
+        headers={"x-api-key": TEST_API_KEY},
+    )
+    payload = {"schema": "invoice", "text": "Invoice text"}
+
+    first = proxied_client.post(
+        "/extract",
+        json=payload,
+        headers={"x-forwarded-for": "198.51.100.10"},
+    )
+    repeated = proxied_client.post(
+        "/extract",
+        json=payload,
+        headers={"x-forwarded-for": "198.51.100.10"},
+    )
+    other_client = proxied_client.post(
+        "/extract",
+        json=payload,
+        headers={"x-forwarded-for": "198.51.100.11"},
+    )
+
+    assert first.status_code == 200
+    assert repeated.status_code == 429
+    assert other_client.status_code == 200
+
+
+def test_rate_limit_ignores_forwarded_ip_from_untrusted_proxy(monkeypatch):
+    monkeypatch.setitem(
+        api_app.dependency_overrides,
+        get_settings,
+        lambda: Settings(
+            api_key=TEST_API_KEY,
+            rate_limit_requests=1,
+            rate_limit_window_seconds=60,
+        ),
+    )
+    untrusted_client = TestClient(
+        ProxyHeadersMiddleware(app, trusted_hosts=["127.0.0.1"]),
+        headers={"x-api-key": TEST_API_KEY},
+    )
+    payload = {"schema": "invoice", "text": "Invoice text"}
+
+    first = untrusted_client.post(
+        "/extract",
+        json=payload,
+        headers={"x-forwarded-for": "198.51.100.10"},
+    )
+    repeated_with_forged_ip = untrusted_client.post(
+        "/extract",
+        json=payload,
+        headers={"x-forwarded-for": "198.51.100.11"},
+    )
+
+    assert first.status_code == 200
+    assert repeated_with_forged_ip.status_code == 429
+
+
 def test_request_id_and_json_logs_exclude_document_and_api_key(monkeypatch):
     stream = io.StringIO()
     handler = logging.StreamHandler(stream)
@@ -311,7 +383,7 @@ def test_extract_rejects_multipart_without_schema():
     assert response.json()["detail"] == "The 'schema' field is required."
 
 
-def test_extract_rejects_non_pdf_upload():
+def test_extract_rejects_unsupported_upload_type():
     response = client.post(
         "/extract",
         data={"schema": "invoice"},
@@ -319,7 +391,9 @@ def test_extract_rejects_non_pdf_upload():
     )
 
     assert response.status_code == 422
-    assert response.json()["detail"] == "Only PDF file uploads are supported."
+    assert response.json()["detail"] == (
+        "Only PDF, PNG, JPEG, GIF, TIFF, or BMP uploads are supported."
+    )
 
 
 def test_extract_returns_pdf_error_for_invalid_pdf():
@@ -393,3 +467,64 @@ def test_extract_accepts_pdf_upload():
 
     assert response.status_code == 200
     assert response.json()["data"]["invoice_number"] == "INV-001"
+
+
+def test_extract_accepts_image_upload(monkeypatch):
+    class FakeOCRProvider:
+        max_pages_per_document = None
+
+        def extract_text(self, content, *, filename, content_type):
+            assert filename == "invoice.png"
+            assert content_type == "image/png"
+            return "Invoice INV-001"
+
+    image = Image.new("RGB", (2, 2), "white")
+    image_bytes = io.BytesIO()
+    image.save(image_bytes, format="PNG")
+    monkeypatch.setattr(
+        routes,
+        "create_ocr_provider",
+        lambda settings: FakeOCRProvider(),
+    )
+    api_app.dependency_overrides[get_extractor] = lambda: Extractor(
+        FakeProvider([VALID_INVOICE_JSON])
+    )
+    try:
+        response = client.post(
+            "/extract",
+            data={"schema": "invoice"},
+            files={"file": ("invoice.png", image_bytes.getvalue(), "image/png")},
+        )
+    finally:
+        api_app.dependency_overrides.pop(get_extractor, None)
+
+    assert response.status_code == 200
+    assert response.json()["data"]["invoice_number"] == "INV-001"
+
+
+def test_extract_returns_ocr_unavailable_for_provider_failure(monkeypatch):
+    from docextract.app.ocr.base import OCRProviderError
+
+    class FailedOCRProvider:
+        max_pages_per_document = None
+
+        def extract_text(self, content, *, filename, content_type):
+            raise OCRProviderError("private provider response")
+
+    image = Image.new("RGB", (2, 2), "white")
+    image_bytes = io.BytesIO()
+    image.save(image_bytes, format="PNG")
+    monkeypatch.setattr(
+        routes,
+        "create_ocr_provider",
+        lambda settings: FailedOCRProvider(),
+    )
+    response = client.post(
+        "/extract",
+        data={"schema": "invoice"},
+        files={"file": ("invoice.png", image_bytes.getvalue(), "image/png")},
+    )
+
+    assert response.status_code == 503
+    assert response.json()["error"] == "ocr_unavailable"
+    assert "private provider response" not in response.text

@@ -13,13 +13,17 @@ The application reads configuration from environment variables or a local `.env`
 | `GROQ_MODEL` | unset | Groq model ID; required when `GROQ_API_KEY` is set |
 | `OPENROUTER_API_KEY` | unset | Optional hosted fallback provider credential |
 | `OPENROUTER_MODEL` | unset | OpenRouter model ID; required when `OPENROUTER_API_KEY` is set |
+| `OCR_PROVIDER` | `tesseract` | OCR implementation: `tesseract` locally or `ocr_space` for a slim hosted deployment |
+| `OCR_SPACE_API_KEY` | unset | OCR.space credential; required when `OCR_PROVIDER=ocr_space` and scanned input is used |
+| `OCR_SPACE_ENGINE` | `3` | OCR.space engine (`2` or `3`); evaluate both against the project's English and Sinhala samples |
+| `FORWARDED_ALLOW_IPS` | `127.0.0.1` | Uvicorn trusted-proxy IPs for `X-Forwarded-For`; configure only for the hosting proxy |
 | `MAX_REQUEST_SIZE_BYTES` | `5242880` | Maximum request body size (5 MiB) |
 | `MAX_TEXT_CHARACTERS` | `1000000` | Maximum document text length |
 | `RATE_LIMIT_REQUESTS` | `30` | Requests allowed per rate-limit window |
 | `RATE_LIMIT_WINDOW_SECONDS` | `60` | Rate-limit window duration |
 | `TRUST_CLOUDFLARE_IP_HEADER` | `false` | Use `CF-Connecting-IP` for rate limiting only when the app is reachable exclusively through Cloudflare Tunnel |
 
-`/extract` requires the `X-API-Key` header and is rate-limited per client IP. The limiter is in-memory and applies per application process. When both model providers are configured, Groq is tried first and OpenRouter is used if Groq has a connection failure, rate limit, or server error. Request logs are JSON, include a generated `X-Request-ID`, and exclude document contents and API keys. `/health` remains public.
+`/extract` requires the `X-API-Key` header and is rate-limited per client IP. Uvicorn trusts forwarded headers only from `FORWARDED_ALLOW_IPS`; never trust arbitrary client-provided `X-Forwarded-For` values. On Render, configure this for the Render proxy boundary and verify the forwarded address during deployment. The limiter is in-memory and applies per application process. When both model providers are configured, Groq is tried first and OpenRouter is used if Groq has a connection failure, rate limit, or server error. Request logs are JSON, include a generated `X-Request-ID`, and exclude document contents and API keys. `/health` remains public.
 
 At least one complete provider pair (`*_API_KEY` and `*_MODEL`) must be configured. OpenRouter model IDs and free availability can change; `z-ai/glm-5.3:free` is one free option, not a guaranteed permanent endpoint. The evaluation tools can discover currently listed free models compatible with the app's JSON response mode.
 
@@ -31,9 +35,19 @@ Set `API_KEY` and at least one provider key/model pair in your local `.env` file
 docker compose up --build
 ```
 
-The API is available at `http://localhost:8000`; verify the service with `Invoke-RestMethod http://localhost:8000/health`. Compose binds the port to localhost only. Provider credentials are passed through as environment variables and are not included in the image. Scanned-PDF OCR uses Tesseract with English and Sinhala language packs; more languages can be added as needed.
+The API is available at `http://localhost:8000`; verify the service with `Invoke-RestMethod http://localhost:8000/health`. Compose binds the port to localhost only. Provider credentials are passed through as environment variables and are not included in the image. Compose builds with Tesseract for local OCR by default. Set `OCR_PROVIDER=ocr_space` and `OCR_SPACE_API_KEY` to test the hosted OCR provider. Image uploads support PNG, JPEG, GIF, TIFF and BMP; PDFs retain local text extraction and OCR scanned pages through the selected provider.
+
+OCR.space receives uploaded images and rendered scanned-PDF pages only when selected. Its current free-plan documentation lists a 1 MB per-file limit, 25,000 requests per month, and a 500-request daily limit per source IP; Engine 3 has a separate 1,000-conversion monthly limit. This service also caps OCR.space scans at three scanned pages per PDF to bound provider calls. Recheck the provider limits before deployment. Sinhala remains represented in text-input evaluation; scanned-Sinhala OCR is deferred for v1 and is not claimed. The API key must remain server-side.
+
+### OCR.space smoke check
+
+On 2026-12-21, OCR.space Engines 2 and 3 were called with a PNG rasterized from the synthetic `invoice-001.pdf` sample. Both returned all five expected invoice fields exactly; Engine 3 also added a Markdown heading. This is a one-document connectivity and parsing smoke check, not an accuracy benchmark. Broader English OCR evaluation remains pending; scanned-Sinhala OCR is deferred for v1.
+
+A full `/extract` smoke check then used OCR.space Engine 3 and Groq on the same image. The API returned `200 OK` with no retries and four of five fields exactly matching the label. The amount was returned as `"1250.0"` instead of `"1250.00"`; these are numerically equal, but differ under the evaluator's current exact string comparison. This is one sample and does not establish accuracy.
 
 To stop the service, run `docker compose down`. Without provider credentials, the container still starts and `/health` works, but `/extract` returns `503` until authentication and a hosted provider are configured.
+
+The OCR build variants were locally verified on 2026-12-21: the slim image built to 672 MB without Tesseract, and the local/CI image built to 803 MB with Tesseract `eng` and `sin` data. The slim image passed `/health`, text extraction and live image OCR under Docker limits of 512 MiB memory and 0.1 CPU; observed memory was about 170 MiB. Text-based and scanned PDF requests under those limits still need a separate check.
 
 ### Provider roles and evaluated models
 

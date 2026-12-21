@@ -4,6 +4,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
+from starlette.concurrency import run_in_threadpool
 
 from docextract.app.api.dependencies import (
     enforce_rate_limit,
@@ -15,6 +16,8 @@ from docextract.app.llm.base import ProviderError, ProviderUnavailableError
 from docextract.app.llm.fallback import FallbackProvider
 from docextract.app.llm.groq_provider import GroqProvider
 from docextract.app.llm.openrouter_provider import OpenRouterProvider
+from docextract.app.ocr.base import OCRInputTooLargeError, OCRProviderError
+from docextract.app.ocr.factory import create_ocr_provider
 from docextract.app.schemas.extraction import (
     DOCUMENT_SCHEMAS,
     ExtractErrorResponse,
@@ -26,9 +29,19 @@ from docextract.app.services.extractor import (
     ExtractionValidationError,
     Extractor,
 )
+from docextract.app.services.image import ImageExtractionError, extract_text_from_image
 from docextract.app.services.pdf import PDFExtractionError, extract_text_from_pdf
 
 router = APIRouter()
+IMAGE_CONTENT_TYPES = {
+    ".bmp": "image/bmp",
+    ".gif": "image/gif",
+    ".jpeg": "image/jpeg",
+    ".jpg": "image/jpeg",
+    ".png": "image/png",
+    ".tif": "image/tiff",
+    ".tiff": "image/tiff",
+}
 
 
 def get_extractor(settings: Annotated[Settings, Depends(get_settings)]) -> Extractor:
@@ -70,10 +83,14 @@ def get_extractor(settings: Annotated[Settings, Depends(get_settings)]) -> Extra
     "/extract",
     response_model=ExtractResponse,
     responses={
-        413: {"description": "Request body or document text exceeds the configured limit."},
+        413: {
+            "description": (
+                "Request body, document text, or OCR provider file/page limit exceeded."
+            )
+        },
         401: {"description": "Missing or invalid API key."},
         429: {"description": "Rate limit exceeded."},
-        503: {"description": "API key or hosted LLM providers are unavailable."},
+        503: {"description": "API key, OCR provider, or hosted LLM providers are unavailable."},
         502: {"model": ExtractErrorResponse},
         422: {"model": ExtractErrorResponse},
     },
@@ -106,7 +123,13 @@ def get_extractor(settings: Annotated[Settings, Depends(get_settings)]) -> Extra
                                 "enum": ["invoice", "receipt", "cv"],
                             },
                             "text": {"type": "string"},
-                            "file": {"type": "string", "format": "binary"},
+                            "file": {
+                                "type": "string",
+                                "format": "binary",
+                                "description": (
+                                    "PDF, PNG, JPEG, GIF, TIFF, or BMP document."
+                                ),
+                            },
                         },
                     }
                 },
@@ -131,14 +154,45 @@ async def extract(
             return _request_validation_error("The 'schema' field is required.")
 
         if hasattr(uploaded_file, "filename") and hasattr(uploaded_file, "read"):
-            if not uploaded_file.filename or not uploaded_file.filename.lower().endswith(".pdf"):
-                return _request_validation_error("Only PDF file uploads are supported.")
+            if not uploaded_file.filename:
+                return _request_validation_error("The uploaded file must have a filename.")
+            filename = uploaded_file.filename
+            suffix = filename.rpartition(".")[2].lower()
+            extension = f".{suffix}" if suffix else ""
+            file_bytes = await uploaded_file.read()
+            if extension != ".pdf" and extension not in IMAGE_CONTENT_TYPES:
+                return _request_validation_error(
+                    "Only PDF, PNG, JPEG, GIF, TIFF, or BMP uploads are supported."
+                )
+            ocr_provider = create_ocr_provider(settings)
             try:
-                text = extract_text_from_pdf(await uploaded_file.read())
+                if extension == ".pdf":
+                    text = await run_in_threadpool(
+                        extract_text_from_pdf,
+                        file_bytes,
+                        ocr_provider=ocr_provider,
+                    )
+                elif extension in IMAGE_CONTENT_TYPES:
+                    text = await run_in_threadpool(
+                        extract_text_from_image,
+                        file_bytes,
+                        filename=filename,
+                        content_type=IMAGE_CONTENT_TYPES[extension],
+                        ocr_provider=ocr_provider,
+                    )
+            except OCRInputTooLargeError as exc:
+                return JSONResponse(status_code=413, content={"detail": str(exc)})
+            except OCRProviderError:
+                return _ocr_error(
+                    "Image OCR is temporarily unavailable; check the provider key, "
+                    "quota, and service status."
+                )
             except PDFExtractionError as exc:
                 return _pdf_error(str(exc), retries=0)
+            except ImageExtractionError as exc:
+                return _image_error(str(exc))
         elif not isinstance(text, str) or not text.strip():
-            return _request_validation_error("Provide 'text' or upload a PDF 'file'.")
+            return _request_validation_error("Provide 'text' or upload a document 'file'.")
     else:
         try:
             payload = await request.json()
@@ -216,6 +270,30 @@ def _pdf_error(detail: str, retries: int) -> JSONResponse:
     )
     return JSONResponse(
         status_code=422,
+        content=error_response.model_dump(mode="json"),
+    )
+
+
+def _image_error(detail: str) -> JSONResponse:
+    error_response = ExtractErrorResponse(
+        error="image_extraction_failed",
+        detail=detail,
+        meta={"retries": 0},
+    )
+    return JSONResponse(
+        status_code=422,
+        content=error_response.model_dump(mode="json"),
+    )
+
+
+def _ocr_error(detail: str) -> JSONResponse:
+    error_response = ExtractErrorResponse(
+        error="ocr_unavailable",
+        detail=detail,
+        meta={"retries": 0},
+    )
+    return JSONResponse(
+        status_code=503,
         content=error_response.model_dump(mode="json"),
     )
 
