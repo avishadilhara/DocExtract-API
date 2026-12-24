@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
     "docextract/app/main.py": {
-      "excludeFiles": "{tests/**,eval/**,.github/**,src/**,.env*,.venv/**,__pycache__/**,**/__pycache__/**,Dockerfile,docker-compose.yml,.dockerignore,.pre-commit-config.yaml,uv.lock,README.md,PROJECT_PLAN.md}"
+      "excludeFiles": "{tests/**,eval/**,.github/**,src/**,.env*,.venv/**,__pycache__/**,**/__pycache__/**,Dockerfile,docker-compose.yml,.dockerignore,.pre-commit-config.yaml,README.md,PROJECT_PLAN.md}"
     }
   }
 }
