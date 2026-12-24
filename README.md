@@ -62,6 +62,23 @@ uv run python -m eval.compare_ocr
 
 The command compares engines 2 and 3 on six documents (two each for invoices, receipts, and CVs) and reports failures, character error rate, exact-text matches, and latency. It does not call an LLM or include scanned-Sinhala support.
 
+## Vercel deployment (alternative)
+
+The FastAPI application can also run on Vercel's Python Functions runtime. Vercel uses the `tool.vercel.entrypoint` in `pyproject.toml` and the function bundle exclusions in `vercel.json`; it does not build or run the Dockerfile. The Docker and Render files remain for those deployment targets.
+
+Import the repository root with the FastAPI preset. Configure these production environment variables in Vercel (never upload `.env`):
+
+- `OCR_PROVIDER=ocr_space`
+- `OCR_SPACE_ENGINE=3`
+- `OCR_SPACE_API_KEY`
+- `GROQ_API_KEY` and `GROQ_MODEL`
+- `API_KEY`
+- `MAX_REQUEST_SIZE_BYTES=4194304` to stay below Vercel's default 4.5 MB request-body limit
+
+Optionally configure both `OPENROUTER_API_KEY` and `OPENROUTER_MODEL` for fallback. Set `DEMO_CORS_ORIGINS` to the exact browser origin when a front end exists. Do not set `FORWARDED_ALLOW_IPS=*` for Vercel; verify the client IP delivered to the ASGI app before relying on IP-based quotas.
+
+Vercel does not install the Tesseract system binary from the Dockerfile. OCR.space must be configured for image and scanned-PDF uploads. The in-memory rate limiter is per serverless instance, not a shared global quota, so it is best-effort on Vercel's scaling runtime. The current GitHub Actions deploy-hook job is Render-specific; Vercel's Git integration can deploy commits independently of that job unless deployments are configured to wait for CI.
+
 ## Run with Docker Compose
 
 Set `API_KEY` and at least one provider key/model pair in your local `.env` file, then build and start the API:

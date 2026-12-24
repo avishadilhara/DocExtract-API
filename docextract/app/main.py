@@ -12,6 +12,14 @@ from docextract.app.middleware import (
 )
 from docextract.app.rate_limit import InMemoryRateLimiter
 
+request_logger = logging.getLogger("docextract.request")
+if not request_logger.handlers:
+    handler = logging.StreamHandler()
+    handler.setFormatter(JsonLogFormatter())
+    request_logger.addHandler(handler)
+request_logger.setLevel(logging.INFO)
+request_logger.propagate = False
+
 
 def create_api_app(settings: Settings | None = None) -> FastAPI:
     configured_settings = settings or Settings()
@@ -32,6 +40,10 @@ def create_api_app(settings: Settings | None = None) -> FastAPI:
         allow_headers=["Content-Type"],
         expose_headers=["X-Demo-Remaining", "Retry-After", "X-Request-ID"],
     )
+    application.add_middleware(
+        RequestContextMiddleware,
+        logger=request_logger,
+    )
     application.state.rate_limiter = InMemoryRateLimiter()
     application.include_router(api_router)
 
@@ -42,15 +54,5 @@ def create_api_app(settings: Settings | None = None) -> FastAPI:
     return application
 
 
-api_app = create_api_app()
-
-
-request_logger = logging.getLogger("docextract.request")
-if not request_logger.handlers:
-    handler = logging.StreamHandler()
-    handler.setFormatter(JsonLogFormatter())
-    request_logger.addHandler(handler)
-request_logger.setLevel(logging.INFO)
-request_logger.propagate = False
-
-app = RequestContextMiddleware(api_app, request_logger)
+app = create_api_app()
+api_app = app
