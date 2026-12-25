@@ -1,8 +1,8 @@
 # Project 01 - Foundations: DocExtract API
 
-A schema-validated LLM extraction service. Send text or a PDF plus a schema name, get back validated JSON, a confidence signal and latency. Built in two weeks, targeting zero operating cost by using hosted free-tier APIs. It is the first project in a series. After Project 01 is complete (Days 12 to 14, tagged `v1.0.0`), the series will be showcased in a single front end, AviDev Labs (Next.js on Vercel), which is planned in section 14 and built as a follow-on.
+A schema-validated LLM extraction service. Send text or a PDF plus a schema name, get back validated JSON and latency. Built in two weeks, targeting zero operating cost by using hosted free-tier APIs. It is the first project in a series. The AviDev Labs project hub (Next.js on Vercel) remains the follow-on showcase in section 14; the DocExtract project page and synthetic demo panel were started early and are now deployed.
 
-**Stack:** FastAPI, Pydantic v2, Groq and OpenRouter hosted APIs, a free image-to-text API (to be selected), pytest, Docker, GitHub Actions, and Render Free. Follow-on: AviDev Labs (Next.js, Vercel).
+**Stack:** FastAPI, Pydantic v2, Groq and OpenRouter hosted APIs, OCR.space, pytest, Docker, GitHub Actions, and Vercel (current API host). Render deployment support remains in the repository but is not the active deployment. Follow-on: AviDev Labs (Next.js, Vercel).
 
 **Target roles:** AI Engineer, Software Engineer with AI, AI Automation Engineer.
 
@@ -18,13 +18,13 @@ A schema-validated LLM extraction service. Send text or a PDF plus a schema name
 
 | Decision | Choice | Reason |
 |----------|--------|--------|
-| Backend host | Render Free Web Service | Free, Docker support, connects to GitHub. The home Ubuntu machine is not reliable enough for a public demo. |
+| Backend host | Vercel Python Functions (current); Render Docker deployment retained as an alternative | Render account setup was blocked during verification; Vercel was configured and deployed instead. |
 | Inference | Hosted APIs only (Groq primary, OpenRouter fallback) | No local model on the free server. |
-| OCR on the server | Tesseract **removed from the deployed image** | Render Free has 0.1 CPU and 512 MB RAM. Tesseract stays in local and CI builds only. |
-| Image / scanned input | Free image-to-text API, behind the same provider interface (candidate: OCR.space; alternative: a free vision LLM). Browser-side OCR in the hub as a last resort. | Keeps the server light and the cost at zero. Selection is a Day 12 task. |
-| Public demo | Keyless `/demo/extract` endpoint limited to preset synthetic samples, plus rate-limited access for reviewers | Protects free quotas; no secret ever reaches browser code. |
-| Front end | AviDev Labs (Next.js, Vercel): one page per project, linked from the static portfolio. **Built after Project 01 v1.0.0**, not during Days 12 to 14. | One showcase for all projects. Keeps Project 01 focused on the backend. See section 14. |
-| Sequence | Finish Days 12, 13 and 14 first, then start AviDev Labs | Single-owner project; avoids splitting attention while the deployment risks are still open. |
+| OCR on the server | OCR.space for hosted image/scanned-PDF OCR; Tesseract retained for local/CI | Vercel does not install the Docker image's Tesseract binary; hosted OCR is configured for the current deployment. |
+| Image / scanned input | OCR.space behind the OCR provider interface; Tesseract for local/CI | The provider choice and one synthetic English invoice smoke test are documented; broader OCR checks remain pending. |
+| Public demo | Keyless `/demo/extract` endpoint limited to preset synthetic samples; AviDev Labs calls it through a same-origin server proxy | Protects provider/API secrets and does not accept visitor-supplied documents. Backend limits are best-effort on Vercel and may see the proxy egress IP. |
+| Front end | AviDev Labs (Next.js, Vercel): one page per project, linked from the static portfolio; DocExtract page/demo implemented early | The hub is still the follow-on showcase; its integration was started before the API v1 release to provide the requested UI. See section 14. |
+| Sequence | Finish remaining API v1 validation and release work; continue the already-started AviDev Labs hub | The DocExtract demo UI was implemented ahead of the original sequence; remaining deployment checks and release work are still tracked below. |
 | Scanned-Sinhala OCR | Deferred for v1; not claimed | The free OCR API cannot be validated for scanned Sinhala with the available fixtures. Sinhala remains a text-input evaluation case. |
 | Hosting rule for all projects | Every demo must be cheap to run: preset samples, cached outputs, rate limits, scale to zero | The series stays free. Projects 2 to 5 are checked against this later. |
 
@@ -46,18 +46,18 @@ A schema-validated LLM extraction service. Send text or a PDF plus a schema name
 - Provider-agnostic LLM client using hosted APIs only (Groq primary, OpenRouter fallback)
 - Free hosted image-to-text provider for scanned PDFs and images (replaces server-side Tesseract in production)
 - Evaluation script with labelled samples (including some Sinhala)
-- Dockerised deployment, CI pipeline, keyless demo endpoint, public API on Render
+- Dockerised deployment, CI pipeline, keyless demo endpoint, public API on Vercel (Render remains an alternative)
 - Demo access without a front end: Swagger UI at `/docs`, curl examples and a demo video in the README
 
 **Out of scope (for v1)**
 - User accounts, databases, fine-tuning, a queue or async job system
-- The AviDev Labs front end (follow-on, section 14)
+- The full AviDev Labs project hub (follow-on, section 14; the DocExtract page/demo panel is an early integration)
 - Scanned-Sinhala OCR support claims
 
 ## 3. Architecture
 
 ```
-AviDev Labs (follow-on) / Swagger / curl  ->  FastAPI on Render Free
+AviDev Labs (DocExtract demo proxy) / Swagger / curl  ->  FastAPI on Vercel
                                      (/extract, /demo/extract, /health, /stats)
         |
    Input layer
@@ -132,27 +132,27 @@ docextract/
 | Day | Task | Done when | Status |
 |-----|------|-----------|--------|
 | 8 | Build 20-30 labelled samples, write `eval.py` | Per-field accuracy table printed | Complete (24 synthetic samples; results in README) |
-| 9 | Hardening: size limits, rate limiting, API key, JSON logs, request IDs | Abuse cases tested | Complete locally (trusted/untrusted forwarded-IP tests pass; Render proxy behavior still needs verification) |
+| 9 | Hardening: size limits, rate limiting, API key, JSON logs, request IDs | Abuse cases tested | Complete locally (trusted/untrusted forwarded-IP tests pass; Vercel and AviDev proxy client-IP behavior remains unverified) |
 | 10 | Multi-stage Dockerfile (non-root, healthcheck), `docker-compose.yml` | `docker compose up` works clean | Complete; both `INSTALL_OCR` variants rebuilt and smoke-tested locally |
 | 11 | GitHub Actions: lint, test, build image, push to GHCR | Green pipeline on main | Complete — [run 50750068557](https://github.com/avishadilhara/DocExtract-API/actions/runs/50750068557) passed lint, tests, Docker build, and GHCR publish |
-| 12 | Make the deployed build Render-ready and deploy (see Day 12 checklist) | Public API URL passes smoke tests | **In progress** — local demo/CORS, OCR comparison, and deploy-hook implementation complete; validation and Render setup remain |
-| 13 | Uptime check, `/stats`, full README with diagram, curl examples (including the keyless demo), Swagger notes, eval results, and a short "Limitations" section (demo limits, cold starts, no scanned-Sinhala OCR) | README complete | Not started |
+| 12 | Make the deployed build ready and deploy (see Day 12 checklist) | Public API URL passes smoke tests | **In progress** — Vercel deployment is live; health/docs/OpenAPI, all three keyless model presets, and authenticated OCR-plus-LLM image uploads for invoice, receipt, and CV returned 200. Invoice total has a numeric-equivalent string-format mismatch. Scanned-PDF/text-PDF deployment checks, resource-limited document requests, valid UI-proxy extraction, and proxy/client-IP behavior remain unverified. |
+| 13 | Uptime check, `/stats`, full README with diagram, curl examples (including the keyless demo), Swagger notes, eval results, and a short "Limitations" section (demo limits, cold starts, no scanned-Sinhala OCR) | README complete | **In progress** — README includes configuration, Vercel setup, demo usage/limits, evaluation results, and limitations; architecture diagram, `/stats`, and scheduled public uptime check remain outstanding. |
 | 14 | 2-minute demo video, LinkedIn post, final README pass, tag `v1.0.0` | Release published | Not started |
-| After 14 | Start AviDev Labs (section 14) | Hub plan milestones H1 to H5 | Planned |
+| After 14 | Complete the AviDev Labs hub (section 14) | Hub plan milestones H1 to H5 | **Started early** — DocExtract content page, proxy, and synthetic demo UI are deployed; remaining hub polish and cross-links are tracked in section 14. |
 
 ### Day 12 checklist
 
 1. **Validate OCR.space before choosing an engine.** Compare Engines 2 and 3 on representative English samples. Record field/text accuracy, failures, latency and the provider limits observed on the account. Scanned-Sinhala OCR validation is deferred for v1 because suitable test fixtures/resources are unavailable; do not claim scanned-Sinhala support.
 2. **Add the `OCRProvider` interface.** Implement OCR.space and retain the existing Tesseract adapter for local/CI. Support image uploads and route scanned PDF pages through the selected provider. Mock OCR in CI; preserve text-PDF behavior.
 3. **Slim image.** Add the `INSTALL_OCR` build argument. Render builds with `0`; local and CI use `1`. Confirm the image listens on Render's `PORT` variable.
-4. **Resource and limit check.** Run the slim container with `--memory=512m --cpus=0.1` and test text, text-PDF, scanned-PDF and image requests. Enforce OCR.space's current per-file/page constraints before making provider calls. (Local check: health, text extraction and image OCR passed; observed memory was 169.7 MiB / 512 MiB. Text-PDF and scanned-PDF still need coverage.)
-5. **Real client IP.** Enable Uvicorn proxy headers with a trusted-proxy configuration for Render. Confirm the trusted forwarding behavior and test both legitimate client IP separation and untrusted/spoofed `X-Forwarded-For` headers.
-6. **Keyless demo endpoint.** `POST /demo/extract` accepts only preset synthetic sample IDs, with a tight per-IP limit. Return remaining attempts in a response header. Read the CORS allowlist from an environment variable (empty by default). The AviDev Labs domain is added later, when the hub exists.
-7. **Render service.** Create a Free Web Service from the Dockerfile with auto-deploy off. Set `OCR_PROVIDER=ocr_space`, `OCR_SPACE_ENGINE=3`, and add `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `API_KEY`, and `OCR_SPACE_API_KEY` as Render environment variables.
-8. **Deploy after CI.** Add a final CI job that calls the Render deploy hook, only on `main` and only after lint, tests and the Docker build pass. Store the hook as a GitHub secret.
-9. **Smoke tests from outside your network:** `/health`, one text extraction, one text-PDF, one image or scanned PDF, a request without a key (expect 401), and a burst (expect 429). Record the URL and the cold-start time in the README.
+4. **Resource and limit check.** Run the slim container with `--memory=512m --cpus=0.1` and test text, text-PDF, scanned-PDF and image requests. Enforce OCR.space's current per-file/page constraints before making provider calls. (Local check: health and text extraction passed; an image OCR check used about 169.7 MiB / 512 MiB. Text-PDF and scanned-PDF requests under these limits still need coverage.)
+5. **Real client IP.** Configure forwarded-header trust only for the hosting boundary. Vercel deployment health is verified, but client-IP propagation and per-visitor isolation through the AviDev Labs server proxy remain unverified; the backend may see shared proxy egress IPs and its in-memory limiter is best-effort.
+6. **Keyless demo endpoint.** `POST /demo/extract` accepts only preset synthetic sample IDs, with a tight per-IP limit and `X-Demo-Remaining`. The AviDev Labs UI calls it through its server-side `/api/demo/docextract-api` proxy, so browser CORS is not required for this integration. Direct browser-to-backend calls would require an exact-origin `DEMO_CORS_ORIGINS` allowlist.
+7. **Vercel service.** Configure the FastAPI function and hosted OCR/LLM credentials in Vercel (never commit or expose secrets). The API is deployed at `https://doc-extract-api-sigma.vercel.app/`; `/health`, `/docs`, and `/openapi.json` returned 200, and unauthenticated `/extract` returned 401. The local Render/Docker deployment path remains available but is not the live host.
+8. **Deploy after CI.** The GitHub Actions deploy-hook job is Render-specific and skips when its secret is absent. The active Vercel deployment uses Vercel Git integration; verify that its production deployment corresponds to the latest `main` commit when shipping backend changes.
+9. **Smoke tests from outside your network:** `/health`, valid keyless extraction, text extraction, text-PDF, one image or scanned PDF, unauthenticated `/extract` (expect 401), and rate-limit behavior. Health/docs/OpenAPI, the 401 behavior, and all three keyless preset model requests are verified; each preset returned 200 from Groq with zero retries. Authenticated image uploads made from rasterized synthetic invoice, receipt, and CV PDFs also returned 200 from Groq with zero retries after OCR. All expected fields matched semantically; invoice total was `"1250.0"` rather than the exact label string `"1250.00"`. The AviDev proxy rejected an unsupported sample with 422, but a valid request through the deployed proxy remains unverified. Authenticated text extraction, scanned-PDF extraction, text-PDF/resource-limit checks, and proxy/client-IP behavior remain pending. Record deployment URL and cold-start timing in the README after those checks.
 
-**Local implementation checkpoint:** The OCR provider interface, OCR.space/Tesseract adapters, image upload path, scanned-page integration, slim-image build argument, Render `PORT` handling, keyless preset demo, per-IP demo limits, configurable exact-origin CORS, OCR comparison CLI, and CI deploy-hook step are implemented. Both Docker image variants build; the slim image previously passed health, text extraction, and live image OCR at `512 MiB` / `0.1 CPU` (169.7 MiB observed memory), while the local image contains Tesseract English/Sinhala data. GitHub Actions run 50750068557 passed lint, all 94 tests, Docker build, and GHCR publish; the current local suite passes 107 tests at 91.34% coverage. The updated slim image passed a local health check at `512 MiB` / `0.1 CPU` (281.3 MiB observed memory). One synthetic English invoice passed a live OCR.space Engine 2/3 smoke check and a full OCR.space/Groq API smoke check; the latter had one amount-format mismatch under exact string comparison. Broader English OCR evaluation, resource-limited document request checks, Render proxy verification, Render service setup, public smoke tests, and deployment remain pending. Scanned-Sinhala OCR validation is deferred for v1 and is not a Day 12 gate.
+**Checkpoint as of 2026-12-25:** The OCR provider interface, OCR.space/Tesseract adapters, image upload path, scanned-page integration, slim-image build argument, `PORT` handling, keyless preset demo, per-IP demo limits, exact-origin CORS option, OCR comparison CLI, and Render-specific CI deploy-hook job are implemented. Both Docker image variants have built. The slim image passed local health, text extraction, and an image OCR request under `512 MiB` / `0.1 CPU` (about 169.7 MiB observed memory); resource-limited text-PDF and scanned-PDF checks remain pending. GitHub Actions run 50750068557 passed lint, tests, Docker build, and GHCR publish; the latest local suite recorded 107 tests at 91.34% coverage. One synthetic English invoice passed an OCR.space Engine 2/3 smoke check and a full OCR.space/Groq extraction smoke check (one amount string-format mismatch); broader OCR accuracy evaluation remains pending. The API is deployed on Vercel at `https://doc-extract-api-sigma.vercel.app/`; read-only checks of `/health`, `/docs`, and `/openapi.json` passed, and unauthenticated `/extract` returned 401. On 2026-12-25, one request for each keyless preset (`invoice-001`, `receipt-001`, `cv-001`) returned 200 from Groq with zero retries. Authenticated image uploads of rasterized synthetic invoice, receipt, and CV PDFs also returned 200 from Groq with zero retries after OCR. All expected fields matched semantically; invoice total was `"1250.0"` rather than exact label string `"1250.00"`. The keyless requests reported `X-Demo-Remaining: 0`; avoid further keyless calls from the same client during its rate-limit window. AviDev Labs deployed its DocExtract page and server-side synthetic-demo proxy at `https://avidev-labs.vercel.app/projects/docextract-api`; an unsupported sample correctly returned 422, but a valid request through the deployed proxy remains unverified. Scanned-PDF/text-PDF extraction, resource-limited document requests, Vercel/proxy client-IP behavior, scheduled uptime monitoring, and scanned-Sinhala OCR remain pending, unverified, or deferred.
 
 ## 6. API sketch
 
@@ -164,7 +164,7 @@ POST /extract                     (API key required)
 }
 
 POST /demo/extract                (no key; preset sample IDs only)
-{ "schema": "invoice", "sample_id": "invoice-03" }
+{ "schema": "invoice", "sample_id": "invoice-001" }
 
 200 OK
 {
@@ -184,7 +184,7 @@ Header: X-Demo-Remaining: 3
 { "error": "ocr_unavailable", "detail": "Image input is temporarily unavailable (daily OCR quota reached)." }
 ```
 
-Other endpoints: `GET /health`, `GET /stats` (counters reset on spin-down).
+Other endpoints: `GET /health`. A `/stats` endpoint is still a Day 13 candidate, not currently implemented or deployed.
 
 ## 7. Evaluation plan
 
@@ -197,22 +197,22 @@ Other endpoints: `GET /health`, `GET /stats` (counters reset on spin-down).
 
 ## 8. Production demo plan
 
-- **Backend hosting:** Render Free Web Service on its `onrender.com` hostname. Render is the chosen platform; the Ubuntu machine is not used.
+- **Backend hosting:** Vercel Python Functions at `https://doc-extract-api-sigma.vercel.app/`. Render/Docker deployment support remains in the repository as an alternative; the Ubuntu machine is not used.
 - **Inference:** hosted APIs only (Groq primary, OpenRouter fallback). No Ollama or local inference in the deployment. OpenRouter free models are best-effort.
-- **Images and scans:** processed by the selected free image-to-text API, not by Tesseract on Render. Free quotas are small, so the demo states them.
-- **Front end:** none during Project 01. Visitors use Swagger UI at `/docs`, the README's curl examples and the demo video. AviDev Labs (section 14) is built afterwards and will call the keyless demo endpoint.
-- **Protection:** per-IP rate limit (using the real client IP), input length cap, API key for `/extract`. Never place provider keys or the main API key in browser code. Reviewers who want to try their own input get a separate, revocable key with a tiny quota.
-- **Limits shown to users:** the README and the Swagger descriptions state the demo limits; the `X-Demo-Remaining` header shows remaining attempts. AviDev Labs will display them later.
+- **Images and scans:** processed by OCR.space on Vercel, not by Tesseract in the hosted function. Free quotas are small, so the README and AviDev Labs demo disclose limits.
+- **Front end:** the DocExtract project detail and synthetic demo panel are already deployed in AviDev Labs (section 14); `/docs` and README curl examples remain available.
+- **Protection:** in-memory per-IP limits, input length caps, and API-key protection for `/extract`. The public AviDev Labs proxy only allows the three documented synthetic samples; it never sends the authenticated API key to the browser. Vercel serverless and proxy egress behavior means per-visitor isolation is best-effort, not a global quota.
+- **Limits shown to users:** the README and Swagger describe backend demo limits; the AviDev Labs UI displays the returned `X-Demo-Remaining` value with a shared/best-effort caveat.
 - **Privacy:** do not log document contents. Use synthetic demo documents unless the provider's data policy is acceptable; state data handling in the README.
-- **Availability caveat:** Render Free spins down after 15 idle minutes and takes about a minute to wake. The README documents this; AviDev Labs will show a "waking up" state later. Free instance hours are limited per month.
-- **Monitoring:** a scheduled GitHub Actions check of `/health` (for example daily). Do not use a frequent ping that hides cold-start behaviour or uses the free hours.
+- **Availability caveat:** Vercel serverless cold starts and provider delays may affect first-request latency. The UI warns that the first request can take longer; measure and document actual cold-start behavior.
+- **Monitoring:** a scheduled GitHub Actions check of `/health` is still pending. Do not use a frequent ping that hides cold-start behavior.
 
 ## 9. CI/CD
 
 1. On pushes to `main` and pull requests targeting `main`: Ruff and pytest (mocked LLM and OCR, with coverage threshold), using the `INSTALL_OCR=1` build.
 2. On those events: build the Docker image; on pushes to `main`, publish commit-SHA and `latest` tags to GHCR.
-3. On pushes to `main`, after everything above passes: call the Render deploy hook (Day 12).
-4. A scheduled workflow checks `/health` on the public URL (Day 13).
+3. The optional Render deploy-hook job is implemented but is not the active deployment path. Vercel Git integration deploys the Vercel app independently of this workflow.
+4. A scheduled workflow should check `/health` on the public URL (Day 13); this is not implemented yet.
 
 ## 10. Risks and mitigations
 
@@ -220,27 +220,28 @@ Other endpoints: `GET /health`, `GET /stats` (counters reset on spin-down).
 |------|------------|
 | Free-tier API rate limits or model changes | Provider interfaces, Groq/OpenRouter fallback, recorded evaluation results |
 | LLM returns invalid JSON | Validate, retry once with the error, then fail with 422 |
-| Tesseract does not fit Render Free | Removed from the deployed image; hosted OCR API behind an interface |
+| Tesseract is unavailable in the Vercel function | OCR.space is configured for hosted image/scanned-PDF OCR; Tesseract remains in local/CI Docker builds |
 | OCR API quota or language gaps (Sinhala) | Bound English OCR use and return a clear `ocr_unavailable` error; defer scanned-Sinhala support claims in v1 |
-| Quota abuse on public demo | Keyless endpoint limited to preset samples, rate limit on real client IP, input caps, revocable reviewer keys |
-| Render Free cold starts or monthly hours | Health link, demo video, documented caveat; waking-up state in AviDev Labs later |
+| Quota abuse on public demo | Keyless endpoint limited to preset samples and rate-limited; AviDev proxy allows only those samples; Vercel/proxy IP isolation is best-effort |
+| Vercel serverless cold starts and per-instance quota limits | Health link, demo UI, documented best-effort quota caveat; measure first-request latency |
 | Rate limit counters reset on restart | Accepted for a demo; documented |
-| Scope creep | Out-of-scope list above; v1 ends at Day 14; AviDev Labs starts only after `v1.0.0` is tagged |
+| Scope creep | Out-of-scope list above; v1 ends at Day 14; the DocExtract AviDev Labs panel was an early, limited integration, while the full hub remains section 14 work |
 
 ## 11. Definition of done
 
-- [ ] Public API URL works
+- [x] Public API keyless preset extraction works (invoice, receipt, and CV each returned 200; see the documented invoice total formatting caveat)
 - [x] CI is green for the OCR-provider changes (run 50750068557)
 - [ ] Tests run without network access (prove with a no-network container run)
-- [ ] README includes architecture diagram and eval table
-- [ ] Image/scan input works through the free OCR provider
-- [ ] Demo works without a front end: `/docs`, README curl examples and keyless demo endpoint verified on the public URL
+- [ ] README includes architecture diagram and eval table (evaluation table is present; architecture diagram remains outstanding)
+- [x] Synthetic image uploads for invoice, receipt, and CV pass through OCR plus model extraction on the deployed Vercel API (one sample each; invoice total has a numeric-equivalent string-format mismatch)
+- [ ] Scanned-PDF extraction works through the deployed Vercel service (not yet verified; text-PDF and resource-limited upload checks also remain pending)
+- [ ] Valid extraction verified through the deployed AviDev Labs proxy (page is live; invalid sample returns 422; live valid proxy response remains unverified)
 - [ ] Demo video recorded
 - [ ] `v1.0.0` tagged
 
 ## 12. CV line (fill in X after evaluation)
 
-> Built and deployed a schema-validated LLM extraction API (FastAPI, Pydantic, Docker, GitHub Actions) with an automated evaluation harness, reaching X% field-level accuracy on a 24-document labelled set across 3 document types, hosted on Render. (Add "showcased in AviDev Labs" once that is live.)
+> Built and deployed a schema-validated LLM extraction API (FastAPI, Pydantic, Docker, GitHub Actions) with an automated evaluation harness, reaching 88.5% field-level accuracy on a 24-document synthetic labelled set across 3 document types; deployed on Vercel and showcased in AviDev Labs. (Initial synthetic evaluation; not a real-world accuracy claim.)
 
 ## 13. Next projects
 
@@ -253,27 +254,29 @@ Each is checked against the free-hosting rule before it starts.
 
 ## 14. AviDev Labs (Next.js on Vercel): follow-on after Project 01
 
-**Starts only after Project 01 is complete and `v1.0.0` is tagged.** A separate app that lists every showcased project, with one page per project, linked to and from the static portfolio (https://avisha-dilhara-portfolio.vercel.app/). Visual direction: a console-style dashboard (project cards, status badges, per-project detail pages) that matches the portfolio's look.
+**The full project hub remains the follow-on after Project 01.** The app has already been scaffolded and deployed, and its DocExtract page/demo were implemented early while backend v1 work continued. The hub lists showcased projects with one page per project and links to/from the static portfolio (https://avisha-dilhara-portfolio.vercel.app/). Visual direction: a console-style dashboard (project cards, status badges, per-project detail pages) that matches the portfolio's look.
 
 **Architecture**
 - Next.js App Router, TypeScript, Tailwind, deployed on Vercel's free plan.
-- One MDX file per project in `content/projects/`, with typed, Zod-validated frontmatter: `slug`, `title`, `summary`, `status`, `stack`, `repoUrl`, `demoUrl`, `apiUrl`, `limits`, `metrics`.
-- Routes: `/` (project index) and `/projects/[slug]` built with `generateStaticParams`; Open Graph image per page.
+- Project content currently lives in typed `lib/projects.ts` (no database or MDX content loader).
+- Routes: `/` (project index) and `/projects/[slug]` built with `generateStaticParams`; project metadata is present.
 - Each project page shows: problem, approach, architecture, stack, results, demo limits, live status badge, repo and demo links, lessons learned.
-- Status badge calls the project's `/health`; states are online, waking up, offline, limit reached.
+- DocExtract health/docs links are available; an automated live health badge and uptime monitoring are still to be completed.
 
 **DocExtract page**
-- Interactive demo panel calling `/demo/extract`, a "waking the server" state, and a visible "N of M demo runs left" counter.
-- Reviewer access: a revocable demo key entered by the visitor, never embedded in the page.
+- Deployed page: <https://avidev-labs.vercel.app/projects/docextract-api>.
+- Interactive panel calls the AviDev Labs same-origin server proxy, which forwards only preset synthetic samples to `/demo/extract`.
+- The panel shows returned remaining attempts and discloses that limits may be shared/best-effort. No access code or API key is used for the preset-only demo.
+- UI success and 429 states were tested with mocked responses. The deployed proxy rejected an unsupported sample with 422. Direct calls to the backend returned 200 for invoice, receipt, and CV presets; a valid request through the deployed proxy remains unverified.
 
 **What to list:** real, showable work only (DocExtract API, the Sinhala OCR research with the IEEE paper link, the Medicine Management System). Do not publish client or employer code, screenshots or details without permission.
 
 | Step | Task | Done when |
 |------|------|-----------|
-| H1 | Scaffold app, Tailwind, design tokens, layout and nav | Home page renders on a Vercel preview |
-| H2 | Content schema, MDX loader, `/projects/[slug]` | A new project is added by dropping in one file |
-| H3 | DocExtract page: diagram, eval table, links | Reads well on mobile |
-| H4 | Live demo panel, CORS, cold-start and limit states | Works against the public Render API |
-| H5 | Open Graph images, metadata, sitemap, Lighthouse check, cross-links with the portfolio | Lighthouse 90+; both sites link to each other |
+| H1 | Scaffold app, Tailwind, design tokens, layout and nav | Home page renders on Vercel | **Complete** |
+| H2 | Typed project content and `/projects/[slug]` pages | Project details are data-driven from `lib/projects.ts` | **Complete** (uses typed TS data, not the originally proposed MDX loader) |
+| H3 | DocExtract project detail, evaluation table, and links | DocExtract page renders with sourced project content | **Complete** |
+| H4 | Live demo proxy/panel, cold-start and limit states | Panel works against the public Vercel API | **In progress** — page and proxy are deployed; local UI states and proxy validation pass, and direct backend preset calls succeed. A valid extraction through the deployed proxy is still unverified. |
+| H5 | Open Graph metadata, sitemap, Lighthouse check, cross-links with the portfolio | Lighthouse 90+; both sites link to each other | **In progress** — project metadata exists; sitemap, Lighthouse measurement, and reciprocal portfolio link still need verification |
 
-**Order of work:** complete Days 12, 13 and 14 and tag `v1.0.0` first. Then build H1 to H3 (scaffold, content schema, DocExtract page), then H4 (wire the live demo to the public API, add the hub's domain to the CORS allowlist), then H5 (polish and cross-links). After AviDev Labs is live, add its link to the DocExtract README and the CV line, and tag a `v1.1.0` README update.
+**Current order:** finish the remaining Day 12 live integration/resource checks, complete Day 13 documentation/monitoring, and finish Day 14's demo video and `v1.0.0` release. In parallel, finish H4's valid live demo verification and H5's accessibility/performance and cross-link checks. The AviDev Labs server proxy means direct-browser CORS allowlisting is not required for the current integration. After the hub is complete, add its link to the DocExtract README and CV line, then decide whether a `v1.1.0` documentation update is needed.
