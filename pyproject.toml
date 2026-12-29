@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "A schema-validated API for extracting structured data from invoices, receipts, and CVs."
 readme = "README.md"
 authors = [
-    { name = "avishadilhara", email = "avishadilhara.edu@gmail.com" }
+    { name = "avishadilhara" }
 ]
 requires-python = ">=3.12"
 dependencies = [
