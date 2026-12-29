@@ -69,6 +69,43 @@ def test_health():
     assert response.json() == {"status": "healthy"}
 
 
+def test_root_returns_json_for_api_clients_and_html_for_browsers():
+    api_response = client.get("/", headers={"Accept": "application/json"})
+    assert api_response.status_code == 200
+    assert api_response.json()["status"] == "healthy"
+
+    browser_response = client.get("/", headers={"Accept": "text/html"})
+    assert browser_response.status_code == 200
+    assert "text/html" in browser_response.headers["content-type"]
+    assert "DocExtract API" in browser_response.text
+    assert "https://avidev-labs.vercel.app/projects/docextract-api" in browser_response.text
+
+
+def test_health_returns_html_for_browsers():
+    response = client.get("/health", headers={"Accept": "text/html"})
+    assert response.status_code == 200
+    assert "text/html" in response.headers["content-type"]
+    assert "All systems operational" in response.text
+
+
+def test_browser_get_on_post_only_route_returns_405_html():
+    browser_response = client.get("/demo/extract", headers={"Accept": "text/html"})
+    assert browser_response.status_code == 405
+    assert "text/html" in browser_response.headers["content-type"]
+    assert "POST Only" in browser_response.text
+
+    api_response = client.get("/demo/extract", headers={"Accept": "application/json"})
+    assert api_response.status_code == 405
+    assert api_response.json() == {"detail": "Method Not Allowed"}
+
+
+def test_browser_unknown_route_returns_404_html():
+    browser_response = client.get("/does-not-exist", headers={"Accept": "text/html"})
+    assert browser_response.status_code == 404
+    assert "text/html" in browser_response.headers["content-type"]
+    assert "Page not found" in browser_response.text
+
+
 def test_demo_extract_requires_api_key():
     anonymous_client = TestClient(app)
     missing = anonymous_client.post(
