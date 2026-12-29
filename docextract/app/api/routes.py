@@ -8,7 +8,7 @@ from starlette.concurrency import run_in_threadpool
 
 from docextract.app.api.dependencies import (
     enforce_rate_limit,
-    get_client_ip,
+    get_demo_client_ip,
     get_settings,
     require_api_key,
 )
@@ -295,6 +295,7 @@ async def extract(
                 }
             }
         },
+        401: {"description": "Missing or invalid API key."},
         413: {"description": "Request body exceeds the configured size limit."},
         422: {
             "model": ExtractErrorResponse,
@@ -319,8 +320,12 @@ async def extract(
             },
         },
         502: {"model": ExtractErrorResponse},
-        503: {"model": ExtractErrorResponse},
+        503: {
+            "description": "API key authentication is not configured or hosted LLM providers are unavailable.",
+            "model": ExtractErrorResponse,
+        },
     },
+    dependencies=[Depends(require_api_key)],
     tags=["Demo"],
 )
 async def demo_extract(
@@ -328,7 +333,7 @@ async def demo_extract(
     extractor: Annotated[Extractor, Depends(get_extractor)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> JSONResponse:
-    client_ip = get_client_ip(request, settings)
+    client_ip = get_demo_client_ip(request, settings)
     remaining, retry_after = request.app.state.rate_limiter.check_with_remaining(
         f"demo:{client_ip}",
         settings.demo_rate_limit_requests,

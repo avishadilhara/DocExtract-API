@@ -69,9 +69,24 @@ def test_health():
     assert response.json() == {"status": "healthy"}
 
 
-def test_demo_extract_uses_only_preset_sample_and_returns_remaining_header():
+def test_demo_extract_requires_api_key():
     anonymous_client = TestClient(app)
-    response = anonymous_client.post(
+    missing = anonymous_client.post(
+        "/demo/extract",
+        json={"schema": "invoice", "sample_id": "invoice-001"},
+    )
+    invalid = anonymous_client.post(
+        "/demo/extract",
+        headers={"X-API-Key": "wrong-key"},
+        json={"schema": "invoice", "sample_id": "invoice-001"},
+    )
+
+    assert missing.status_code == 401
+    assert invalid.status_code == 401
+
+
+def test_demo_extract_uses_only_preset_sample_and_returns_remaining_header():
+    response = client.post(
         "/demo/extract",
         json={"schema": "invoice", "sample_id": "invoice-001"},
     )
@@ -114,6 +129,46 @@ def test_demo_extract_is_rate_limited_per_client(monkeypatch):
     assert int(repeated.headers["retry-after"]) > 0
 
 
+def test_demo_extract_rate_limits_by_forwarded_client_ip(monkeypatch):
+    monkeypatch.setitem(
+        api_app.dependency_overrides,
+        get_settings,
+        lambda: Settings(
+            api_key=TEST_API_KEY,
+            demo_rate_limit_requests=1,
+            demo_rate_limit_window_seconds=60,
+        ),
+    )
+    monkeypatch.setitem(
+        api_app.dependency_overrides,
+        get_extractor,
+        lambda: Extractor(FakeProvider([VALID_INVOICE_JSON, VALID_INVOICE_JSON])),
+    )
+    payload = {"schema": "invoice", "sample_id": "invoice-001"}
+
+    first_user = client.post(
+        "/demo/extract",
+        headers={"X-Forwarded-Client-IP": "203.0.113.10"},
+        json=payload,
+    )
+    first_user_retry = client.post(
+        "/demo/extract",
+        headers={"X-Forwarded-Client-IP": "203.0.113.10"},
+        json=payload,
+    )
+    second_user = client.post(
+        "/demo/extract",
+        headers={"X-Forwarded-Client-IP": "198.51.100.25"},
+        json=payload,
+    )
+
+    assert first_user.status_code == 200
+    assert first_user.headers["x-demo-remaining"] == "0"
+    assert first_user_retry.status_code == 429
+    assert second_user.status_code == 200
+    assert second_user.headers["x-demo-remaining"] == "0"
+
+
 def test_demo_extract_rejects_arbitrary_document_text():
     response = client.post(
         "/demo/extract",
@@ -130,7 +185,14 @@ def test_demo_extract_rejects_arbitrary_document_text():
 
 def test_demo_cors_allows_configured_origin_and_exposes_quota_headers():
     cors_app = create_api_app(
-        Settings(demo_cors_origins="https://hub.example, https://preview.example")
+        Settings(
+            api_key=TEST_API_KEY,
+            demo_cors_origins="https://hub.example, https://preview.example",
+        )
+    )
+    cors_app.dependency_overrides[get_settings] = lambda: Settings(
+        api_key=TEST_API_KEY,
+        demo_cors_origins="https://hub.example, https://preview.example",
     )
     cors_app.dependency_overrides[get_extractor] = lambda: Extractor(
         FakeProvider([VALID_INVOICE_JSON])
@@ -147,7 +209,7 @@ def test_demo_cors_allows_configured_origin_and_exposes_quota_headers():
     )
     response = cors_client.post(
         "/demo/extract",
-        headers={"Origin": "https://hub.example"},
+        headers={"Origin": "https://hub.example", "X-API-Key": TEST_API_KEY},
         json={"schema": "invoice", "sample_id": "invoice-001"},
     )
 
@@ -200,11 +262,12 @@ def test_extract_openapi_documents_pdf_upload():
     }
 
 
-def test_demo_openapi_documents_keyless_request_and_quota_headers():
+def test_demo_openapi_documents_api_key_and_quota_headers():
     openapi = client.get("/openapi.json").json()
     operation = openapi["paths"]["/demo/extract"]["post"]
 
-    assert "security" not in operation
+    assert operation["security"] == [{"APIKeyHeader": []}]
+    assert "401" in operation["responses"]
     assert "X-Demo-Remaining" in operation["responses"]["200"]["headers"]
     assert "Retry-After" in operation["responses"]["429"]["headers"]
 

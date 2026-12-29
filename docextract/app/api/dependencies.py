@@ -48,6 +48,16 @@ def get_client_ip(request: Request, settings: Settings) -> str:
     return client_ip
 
 
+def get_demo_client_ip(request: Request, settings: Settings) -> str:
+    forwarded_client_ip = request.headers.get("x-forwarded-client-ip")
+    if forwarded_client_ip:
+        try:
+            return str(ipaddress.ip_address(forwarded_client_ip.strip()))
+        except ValueError:
+            pass
+    return get_client_ip(request, settings)
+
+
 def enforce_rate_limit(
     request: Request,
     settings: Annotated[Settings, Depends(get_settings)],
