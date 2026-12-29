@@ -1,7 +1,7 @@
 [project]
 name = "docextract-api"
 version = "0.1.0"
-description = "Add your description here"
+description = "A schema-validated API for extracting structured data from invoices, receipts, and CVs."
 readme = "README.md"
 authors = [
     { name = "avishadilhara", email = "avishadilhara.edu@gmail.com" }
